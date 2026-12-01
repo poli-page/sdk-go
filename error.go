@@ -231,7 +231,7 @@ const (
 const (
 	ErrCodeMissingAPIKey              = "MISSING_API_KEY" //nolint:gosec // G101: error-code identifier, not a credential
 	ErrCodeInvalidAPIKey              = "INVALID_API_KEY" //nolint:gosec // G101: error-code identifier, not a credential
-	ErrCodeAPIKeyExpired              = "API_KEY_EXPIRED"
+	ErrCodeAPIKeyExpired              = "API_KEY_EXPIRED" //nolint:gosec // G101: error-code identifier, not a credential
 	ErrCodeForbidden                  = "FORBIDDEN"
 	ErrCodeProjectOutOfScope          = "PROJECT_OUT_OF_SCOPE"
 	ErrCodeOrganizationCancelled      = "ORGANIZATION_CANCELLED"
