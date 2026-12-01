@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-01
+
 ### Added
 
 - `API_KEY_EXPIRED` (401, not retried) and `PROJECT_OUT_OF_SCOPE` (403, not
