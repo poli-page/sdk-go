@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `API_KEY_EXPIRED` (401, not retried) and `PROJECT_OUT_OF_SCOPE` (403, not
+  retried) error codes, as `ErrCodeAPIKeyExpired` and
+  `ErrCodeProjectOutOfScope`. `errors.Is(err, ErrUnauthorized)` now also
+  matches `API_KEY_EXPIRED`, and `errors.Is(err, ErrForbidden)` also matches
+  `PROJECT_OUT_OF_SCOPE`. Expired key: create a new key in the dashboard and
+  update `POLI_PAGE_API_KEY`. Out of scope: use a key that includes the
+  project.
+
+### Changed
+
+- CI runs the API contract v0.17.0. `INVALID_API_KEY` now also covers a
+  revoked key, a deleted environment and a disabled or deleted service
+  account.
+
 ## [0.15.0] - 2026-11-17
 
 Conformance with the Poli Page API contract v0.15.0

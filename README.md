@@ -224,7 +224,7 @@ import (
 
 pdf, err := client.Render.PDF(ctx, in)
 if err != nil {
-    if errors.Is(err, polipage.ErrUnauthorized) { return refreshCredentials() } // MISSING_API_KEY or INVALID_API_KEY
+    if errors.Is(err, polipage.ErrUnauthorized) { return refreshCredentials() } // MISSING_API_KEY, INVALID_API_KEY or API_KEY_EXPIRED
 
     var pErr *polipage.Error
     if errors.As(err, &pErr) {

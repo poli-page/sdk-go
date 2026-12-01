@@ -103,7 +103,8 @@ func (e *Error) ToPayload() Payload {
 
 // Is supports errors.Is by matching the receiver against package-level
 // sentinel errors via their Code field. A small number of logical groups
-// (auth: MISSING_API_KEY / INVALID_API_KEY; rate-limit: QUOTA_EXCEEDED /
+// (auth: MISSING_API_KEY / INVALID_API_KEY / API_KEY_EXPIRED; forbidden:
+// FORBIDDEN / PROJECT_OUT_OF_SCOPE; rate-limit: QUOTA_EXCEEDED /
 // OVERAGE_CAP_EXCEEDED) compare equal so the corresponding sentinel
 // matches either underlying code.
 func (e *Error) Is(target error) bool {
@@ -115,11 +116,16 @@ func (e *Error) Is(target error) bool {
 		return true
 	}
 	return inAuthGroup(e.Code) && inAuthGroup(t.Code) ||
+		inForbiddenGroup(e.Code) && inForbiddenGroup(t.Code) ||
 		inRateLimitGroup(e.Code) && inRateLimitGroup(t.Code)
 }
 
 func inAuthGroup(code string) bool {
-	return code == ErrCodeMissingAPIKey || code == ErrCodeInvalidAPIKey
+	return code == ErrCodeMissingAPIKey || code == ErrCodeInvalidAPIKey || code == ErrCodeAPIKeyExpired
+}
+
+func inForbiddenGroup(code string) bool {
+	return code == ErrCodeForbidden || code == ErrCodeProjectOutOfScope
 }
 
 func inRateLimitGroup(code string) bool {
@@ -219,12 +225,15 @@ const (
 )
 
 // Known API error codes pass through verbatim from the deployed API.
+// API_KEY_EXPIRED (401) and PROJECT_OUT_OF_SCOPE (403) are never retried.
 // Callers may see codes not in this list — the SDK preserves whatever the
 // API returns.
 const (
 	ErrCodeMissingAPIKey              = "MISSING_API_KEY" //nolint:gosec // G101: error-code identifier, not a credential
 	ErrCodeInvalidAPIKey              = "INVALID_API_KEY" //nolint:gosec // G101: error-code identifier, not a credential
+	ErrCodeAPIKeyExpired              = "API_KEY_EXPIRED" //nolint:gosec // G101: error-code identifier, not a credential
 	ErrCodeForbidden                  = "FORBIDDEN"
+	ErrCodeProjectOutOfScope          = "PROJECT_OUT_OF_SCOPE"
 	ErrCodeOrganizationCancelled      = "ORGANIZATION_CANCELLED"
 	ErrCodeOrganizationPurged         = "ORGANIZATION_PURGED"
 	ErrCodeOrganizationPaymentGrace   = "ORGANIZATION_PAYMENT_GRACE"
@@ -268,11 +277,11 @@ const (
 //	}
 //
 // Each sentinel is a zero-status *Error keyed by Code; (*Error).Is matches
-// receivers whose Code equals the sentinel's, with two logical groups
-// (auth, rate-limit) that compare equal across related codes.
+// receivers whose Code equals the sentinel's, with three logical groups
+// (auth, forbidden, rate-limit) that compare equal across related codes.
 var (
-	ErrUnauthorized          = &Error{Code: ErrCodeMissingAPIKey}         // also matches INVALID_API_KEY
-	ErrForbidden             = &Error{Code: ErrCodeForbidden}             //
+	ErrUnauthorized          = &Error{Code: ErrCodeMissingAPIKey}         // also matches INVALID_API_KEY and API_KEY_EXPIRED
+	ErrForbidden             = &Error{Code: ErrCodeForbidden}             // also matches PROJECT_OUT_OF_SCOPE
 	ErrNotFound              = &Error{Code: ErrCodeNotFound}              //
 	ErrDocumentNotFound      = &Error{Code: ErrCodeDocumentNotFound}      //
 	ErrDocumentGone          = &Error{Code: ErrCodeDocumentGone}          // 410 — document deleted or expired

@@ -7,7 +7,7 @@ import ErrorTable from '@preset/components/ErrorTable.astro';
 
 Every failure returned by the SDK is a `*polipage.Error`. Use `errors.As` to extract typed fields and `errors.Is` against the package-level sentinels (`ErrUnauthorized`, `ErrDocumentGone`, …) for quick branching.
 
-A sentinel matches by code, not by HTTP status. `ErrUnauthorized` matches `MISSING_API_KEY` and `INVALID_API_KEY`, and `ErrRateLimit` matches `QUOTA_EXCEEDED` and `OVERAGE_CAP_EXCEEDED`. To catch every `429`, use the `IsRateLimitError()` method; for a failed render, compare `Code` with `ErrCodeProjectNotFound`, `ErrCodeProjectNotInEnvironment` or `ErrCodeTemplateNotFound`.
+A sentinel matches by code, not by HTTP status. `ErrUnauthorized` matches `MISSING_API_KEY`, `INVALID_API_KEY` and `API_KEY_EXPIRED`, `ErrForbidden` matches `FORBIDDEN` and `PROJECT_OUT_OF_SCOPE`, and `ErrRateLimit` matches `QUOTA_EXCEEDED` and `OVERAGE_CAP_EXCEEDED`. To catch every `429`, use the `IsRateLimitError()` method; for a failed render, compare `Code` with `ErrCodeProjectNotFound`, `ErrCodeProjectNotInEnvironment` or `ErrCodeTemplateNotFound`.
 
 ## The error type
 
@@ -39,7 +39,9 @@ These originate inside the SDK before any HTTP call (or in response to a network
 Returned by the Poli Page API. Uppercase, snake-case. The SDK forwards the code verbatim.
 
 <ErrorTable errors={[
-  { code: 'INVALID_API_KEY', when: 'The API key is malformed or revoked.', recovery: 'Rotate the key in the dashboard.' },
+  { code: 'INVALID_API_KEY', when: 'The API key is malformed or revoked, or its environment or service account is deleted or disabled.', recovery: 'Rotate the key in the dashboard.' },
+  { code: 'API_KEY_EXPIRED', when: 'The key\'s expiry has passed (401).', recovery: 'Not retried: create a new key in the dashboard and update POLI_PAGE_API_KEY.' },
+  { code: 'PROJECT_OUT_OF_SCOPE', when: 'The key is restricted to other projects than the one rendered (403). Distinct from the playground\'s 400 PROJECT_NOT_ALLOWED.', recovery: 'Not retried: use a key that includes the project.' },
   { code: 'MISSING_API_KEY', when: 'No API key was provided in the request.', recovery: 'Check WithAPIKey was supplied to NewClient.' },
   { code: 'PROJECT_NOT_FOUND', when: 'No project matches the slug.', recovery: 'Check the slug. If getting-started was renamed or deleted, use a fresh organization.' },
   { code: 'PROJECT_NOT_IN_ENVIRONMENT', when: 'The project is not published in the key\'s environment.', recovery: 'Publish the project to that environment, or use a key of the environment it is published in.' },

@@ -94,12 +94,30 @@ func TestError_errorsIsViaSentinels(t *testing.T) {
 
 func TestError_errorsIsGroupsAuthCodes(t *testing.T) {
 	t.Parallel()
-	// ErrUnauthorized must match both MISSING_API_KEY and INVALID_API_KEY.
-	for _, code := range []string{ErrCodeMissingAPIKey, ErrCodeInvalidAPIKey} {
+	// ErrUnauthorized must match MISSING_API_KEY, INVALID_API_KEY and API_KEY_EXPIRED.
+	for _, code := range []string{ErrCodeMissingAPIKey, ErrCodeInvalidAPIKey, ErrCodeAPIKeyExpired} {
 		e := &Error{Code: code, StatusCode: 401}
 		if !errors.Is(e, ErrUnauthorized) {
 			t.Errorf("errors.Is(code=%s, ErrUnauthorized) = false, want true", code)
 		}
+	}
+}
+
+func TestError_errorsIsGroupsForbiddenCodes(t *testing.T) {
+	t.Parallel()
+	// ErrForbidden must match both FORBIDDEN and PROJECT_OUT_OF_SCOPE.
+	for _, code := range []string{ErrCodeForbidden, ErrCodeProjectOutOfScope} {
+		e := &Error{Code: code, StatusCode: 403}
+		if !errors.Is(e, ErrForbidden) {
+			t.Errorf("errors.Is(code=%s, ErrForbidden) = false, want true", code)
+		}
+	}
+	// The expired key stays a 401: it is not a permission error.
+	if errors.Is(&Error{Code: ErrCodeAPIKeyExpired, StatusCode: 401}, ErrForbidden) {
+		t.Error("errors.Is(API_KEY_EXPIRED, ErrForbidden) = true, want false")
+	}
+	if errors.Is(&Error{Code: ErrCodeProjectOutOfScope, StatusCode: 403}, ErrUnauthorized) {
+		t.Error("errors.Is(PROJECT_OUT_OF_SCOPE, ErrUnauthorized) = true, want false")
 	}
 }
 
@@ -245,7 +263,7 @@ func TestErrorCodes_constantSetMatchesContract(t *testing.T) {
 		// SDK-internal.
 		"invalid_options", "network_error", "timeout", "aborted", "unknown_error", "DOWNLOAD_FAILED", "invalid_response", "io_error",
 		// API codes kept from 0.9.
-		"MISSING_API_KEY", "INVALID_API_KEY", "ORGANIZATION_CANCELLED", "ORGANIZATION_PURGED", "FORBIDDEN",
+		"MISSING_API_KEY", "INVALID_API_KEY", "API_KEY_EXPIRED", "PROJECT_OUT_OF_SCOPE", "ORGANIZATION_CANCELLED", "ORGANIZATION_PURGED", "FORBIDDEN",
 		"VALIDATION_ERROR", "MISSING_DATA", "MISSING_TEMPLATE_SLUG", "PROJECT_REQUIRED_FOR_DOCUMENT",
 		"NOT_FOUND", "DOCUMENT_NOT_FOUND", "QUOTA_EXCEEDED", "OVERAGE_CAP_EXCEEDED", "INTERNAL_ERROR",
 		// API codes added with environments.
