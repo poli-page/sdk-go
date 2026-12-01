@@ -84,7 +84,7 @@ func documentsThumbnails(c *polipage.Client) error {
 }
 
 // TestErrorCodes_knownAPICodesRoundTrip covers every API code of the
-// contract (32 in all), each with the status the API answers it with.
+// contract (34 in all), each with the status the API answers it with.
 func TestErrorCodes_knownAPICodesRoundTrip(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -94,6 +94,8 @@ func TestErrorCodes_knownAPICodesRoundTrip(t *testing.T) {
 	}{
 		{401, polipage.ErrCodeMissingAPIKey, renderPDF},
 		{401, polipage.ErrCodeInvalidAPIKey, renderPDF},
+		{401, polipage.ErrCodeAPIKeyExpired, renderPDF},
+		{403, polipage.ErrCodeProjectOutOfScope, renderPDF},
 		{403, polipage.ErrCodeOrganizationCancelled, renderPDF},
 		{410, polipage.ErrCodeOrganizationPurged, renderPDF},
 		{403, polipage.ErrCodeForbidden, renderPDF},
@@ -125,8 +127,8 @@ func TestErrorCodes_knownAPICodesRoundTrip(t *testing.T) {
 		{413, polipage.ErrCodeDocumentTooLarge, renderPDF},
 		{504, polipage.ErrCodeRenderTimeout, renderPDF},
 	}
-	if len(cases) != 32 {
-		t.Fatalf("len(cases) = %d, want the 32 known API codes", len(cases))
+	if len(cases) != 34 {
+		t.Fatalf("len(cases) = %d, want the 34 known API codes", len(cases))
 	}
 	for _, tc := range cases {
 		t.Run(fmt.Sprintf("%s_%d", tc.code, tc.status), func(t *testing.T) {
