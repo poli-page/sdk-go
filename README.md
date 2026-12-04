@@ -237,7 +237,7 @@ if err != nil {
 }
 ```
 
-A sentinel matches by error code, not by HTTP status. `ErrRateLimit` matches `QUOTA_EXCEEDED` and `OVERAGE_CAP_EXCEEDED`; to catch every `429`, use `IsRateLimitError()` as above. `ErrNotFound` matches only the generic `NOT_FOUND` code, so check the specific codes of a failed render:
+A sentinel matches by error code, not by HTTP status. `ErrForbidden` matches `FORBIDDEN`, `PROJECT_OUT_OF_SCOPE`, `PROJECT_ROLE_REQUIRED` (your role on this restricted project is too low, the body names `requiredRole`: ask a maintainer of the project, or an owner or admin, for it) and `PROJECT_ACCESS_REQUIRES_PRO` (project-level access needs the Pro plan or above); none is retried. `ErrRateLimit` matches `QUOTA_EXCEEDED` and `OVERAGE_CAP_EXCEEDED`; to catch every `429`, use `IsRateLimitError()` as above. `ErrNotFound` matches only the generic `NOT_FOUND` code, so check the specific codes of a failed render:
 
 ```go
 var pErr *polipage.Error

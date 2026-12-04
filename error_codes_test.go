@@ -96,6 +96,8 @@ func TestErrorCodes_knownAPICodesRoundTrip(t *testing.T) {
 		{401, polipage.ErrCodeInvalidAPIKey, renderPDF},
 		{401, polipage.ErrCodeAPIKeyExpired, renderPDF},
 		{403, polipage.ErrCodeProjectOutOfScope, renderPDF},
+		{403, polipage.ErrCodeProjectRoleRequired, renderPDF},
+		{403, polipage.ErrCodeProjectAccessRequiresPro, renderPDF},
 		{403, polipage.ErrCodeOrganizationCancelled, renderPDF},
 		{410, polipage.ErrCodeOrganizationPurged, renderPDF},
 		{403, polipage.ErrCodeForbidden, renderPDF},
