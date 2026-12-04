@@ -18,7 +18,10 @@ env:
 
 jobs:
   test:
-    runs-on: ${{ matrix.os }}
+    # Runner: CI_RUNNER (an org Actions variable, scoped to the repositories that use it) names
+    # the org's self-hosted runner label; unset for this repository, GitHub-hosted. Fork and
+    # Dependabot PRs always run on GitHub-hosted runners.
+    runs-on: ${{ matrix.os == 'ubuntu-latest' && github.event.pull_request.head.repo.fork != true && github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != 'dependabot[bot]' && vars.CI_RUNNER || matrix.os }}
     # id-token is needed by codecov/codecov-action so it can mint a short-lived
     # OIDC token instead of requiring a CODECOV_TOKEN secret on this public repo.
     permissions:
