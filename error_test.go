@@ -105,8 +105,8 @@ func TestError_errorsIsGroupsAuthCodes(t *testing.T) {
 
 func TestError_errorsIsGroupsForbiddenCodes(t *testing.T) {
 	t.Parallel()
-	// ErrForbidden must match both FORBIDDEN and PROJECT_OUT_OF_SCOPE.
-	for _, code := range []string{ErrCodeForbidden, ErrCodeProjectOutOfScope} {
+	// ErrForbidden must match FORBIDDEN and the project permission codes.
+	for _, code := range []string{ErrCodeForbidden, ErrCodeProjectOutOfScope, ErrCodeProjectRoleRequired, ErrCodeProjectAccessRequiresPro} {
 		e := &Error{Code: code, StatusCode: 403}
 		if !errors.Is(e, ErrForbidden) {
 			t.Errorf("errors.Is(code=%s, ErrForbidden) = false, want true", code)
@@ -118,6 +118,11 @@ func TestError_errorsIsGroupsForbiddenCodes(t *testing.T) {
 	}
 	if errors.Is(&Error{Code: ErrCodeProjectOutOfScope, StatusCode: 403}, ErrUnauthorized) {
 		t.Error("errors.Is(PROJECT_OUT_OF_SCOPE, ErrUnauthorized) = true, want false")
+	}
+	for _, code := range []string{ErrCodeProjectRoleRequired, ErrCodeProjectAccessRequiresPro} {
+		if errors.Is(&Error{Code: code, StatusCode: 403}, ErrUnauthorized) {
+			t.Errorf("errors.Is(%s, ErrUnauthorized) = true, want false", code)
+		}
 	}
 }
 
@@ -263,7 +268,7 @@ func TestErrorCodes_constantSetMatchesContract(t *testing.T) {
 		// SDK-internal.
 		"invalid_options", "network_error", "timeout", "aborted", "unknown_error", "DOWNLOAD_FAILED", "invalid_response", "io_error",
 		// API codes kept from 0.9.
-		"MISSING_API_KEY", "INVALID_API_KEY", "API_KEY_EXPIRED", "PROJECT_OUT_OF_SCOPE", "ORGANIZATION_CANCELLED", "ORGANIZATION_PURGED", "FORBIDDEN",
+		"MISSING_API_KEY", "INVALID_API_KEY", "API_KEY_EXPIRED", "PROJECT_OUT_OF_SCOPE", "PROJECT_ROLE_REQUIRED", "PROJECT_ACCESS_REQUIRES_PRO", "ORGANIZATION_CANCELLED", "ORGANIZATION_PURGED", "FORBIDDEN",
 		"VALIDATION_ERROR", "MISSING_DATA", "MISSING_TEMPLATE_SLUG", "PROJECT_REQUIRED_FOR_DOCUMENT",
 		"NOT_FOUND", "DOCUMENT_NOT_FOUND", "QUOTA_EXCEEDED", "OVERAGE_CAP_EXCEEDED", "INTERNAL_ERROR",
 		// API codes added with environments.

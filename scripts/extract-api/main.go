@@ -716,6 +716,8 @@ func renderErrorsPage() string {
 	apiBilling := []row{
 		{"FORBIDDEN", "The key does not have access to the requested resource."},
 		{"PROJECT_OUT_OF_SCOPE", "The key is restricted to other projects than the one rendered. Use a key that includes the project. Not retried."},
+		{"PROJECT_ROLE_REQUIRED", "Your role on this restricted project is too low (the body names requiredRole). Ask a maintainer of the project, or an owner or admin, for it. Not retried."},
+		{"PROJECT_ACCESS_REQUIRES_PRO", "Project-level access needs the Pro plan or above. Not retried."},
 		{"ENVIRONMENT_PROTECTED", "The environment is protected: this key may not delete its documents (a service key may)."},
 		{"ORGANIZATION_PAYMENT_GRACE", "Organization billing is past due; the organization is read-only."},
 		{"ORGANIZATION_CANCELLED", "The organization has been cancelled."},
@@ -850,7 +852,7 @@ func buildMetaSidecar() any {
 		"invalid_options", "network_error", "timeout", "aborted",
 		"invalid_response", "io_error", "DOWNLOAD_FAILED",
 		"MISSING_API_KEY", "INVALID_API_KEY", "API_KEY_EXPIRED",
-		"FORBIDDEN", "PROJECT_OUT_OF_SCOPE", "ENVIRONMENT_PROTECTED", "ORGANIZATION_PAYMENT_GRACE",
+		"FORBIDDEN", "PROJECT_OUT_OF_SCOPE", "PROJECT_ROLE_REQUIRED", "PROJECT_ACCESS_REQUIRES_PRO", "ENVIRONMENT_PROTECTED", "ORGANIZATION_PAYMENT_GRACE",
 		"ORGANIZATION_CANCELLED", "ORGANIZATION_PURGED", "THUMBNAILS_NOT_AVAILABLE",
 		"NOT_FOUND", "PROJECT_NOT_FOUND", "PROJECT_NOT_IN_ENVIRONMENT", "TEMPLATE_NOT_FOUND",
 		"DOCUMENT_NOT_FOUND", "DOCUMENT_GONE",

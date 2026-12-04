@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `PROJECT_ROLE_REQUIRED` (403, not retried) and `PROJECT_ACCESS_REQUIRES_PRO`
+  (403, not retried) error codes, as `ErrCodeProjectRoleRequired` and
+  `ErrCodeProjectAccessRequiresPro`. `errors.Is(err, ErrForbidden)` matches
+  both. Role required: your role on this restricted project is too low (the
+  body names `requiredRole`), so ask a maintainer of the project, or an owner
+  or admin, for it. Access requires Pro: project-level access needs the Pro
+  plan or above.
+
 ## [0.17.0] - 2026-12-01
 
 ### Added

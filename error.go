@@ -104,7 +104,8 @@ func (e *Error) ToPayload() Payload {
 // Is supports errors.Is by matching the receiver against package-level
 // sentinel errors via their Code field. A small number of logical groups
 // (auth: MISSING_API_KEY / INVALID_API_KEY / API_KEY_EXPIRED; forbidden:
-// FORBIDDEN / PROJECT_OUT_OF_SCOPE; rate-limit: QUOTA_EXCEEDED /
+// FORBIDDEN / PROJECT_OUT_OF_SCOPE / PROJECT_ROLE_REQUIRED /
+// PROJECT_ACCESS_REQUIRES_PRO; rate-limit: QUOTA_EXCEEDED /
 // OVERAGE_CAP_EXCEEDED) compare equal so the corresponding sentinel
 // matches either underlying code.
 func (e *Error) Is(target error) bool {
@@ -125,7 +126,8 @@ func inAuthGroup(code string) bool {
 }
 
 func inForbiddenGroup(code string) bool {
-	return code == ErrCodeForbidden || code == ErrCodeProjectOutOfScope
+	return code == ErrCodeForbidden || code == ErrCodeProjectOutOfScope ||
+		code == ErrCodeProjectRoleRequired || code == ErrCodeProjectAccessRequiresPro
 }
 
 func inRateLimitGroup(code string) bool {
@@ -225,7 +227,8 @@ const (
 )
 
 // Known API error codes pass through verbatim from the deployed API.
-// API_KEY_EXPIRED (401) and PROJECT_OUT_OF_SCOPE (403) are never retried.
+// API_KEY_EXPIRED (401), PROJECT_OUT_OF_SCOPE, PROJECT_ROLE_REQUIRED and
+// PROJECT_ACCESS_REQUIRES_PRO (403) are never retried.
 // Callers may see codes not in this list — the SDK preserves whatever the
 // API returns.
 const (
@@ -234,6 +237,8 @@ const (
 	ErrCodeAPIKeyExpired              = "API_KEY_EXPIRED" //nolint:gosec // G101: error-code identifier, not a credential
 	ErrCodeForbidden                  = "FORBIDDEN"
 	ErrCodeProjectOutOfScope          = "PROJECT_OUT_OF_SCOPE"
+	ErrCodeProjectRoleRequired        = "PROJECT_ROLE_REQUIRED"
+	ErrCodeProjectAccessRequiresPro   = "PROJECT_ACCESS_REQUIRES_PRO"
 	ErrCodeOrganizationCancelled      = "ORGANIZATION_CANCELLED"
 	ErrCodeOrganizationPurged         = "ORGANIZATION_PURGED"
 	ErrCodeOrganizationPaymentGrace   = "ORGANIZATION_PAYMENT_GRACE"
@@ -281,7 +286,7 @@ const (
 // (auth, forbidden, rate-limit) that compare equal across related codes.
 var (
 	ErrUnauthorized          = &Error{Code: ErrCodeMissingAPIKey}         // also matches INVALID_API_KEY and API_KEY_EXPIRED
-	ErrForbidden             = &Error{Code: ErrCodeForbidden}             // also matches PROJECT_OUT_OF_SCOPE
+	ErrForbidden             = &Error{Code: ErrCodeForbidden}             // also matches PROJECT_OUT_OF_SCOPE, PROJECT_ROLE_REQUIRED and PROJECT_ACCESS_REQUIRES_PRO
 	ErrNotFound              = &Error{Code: ErrCodeNotFound}              //
 	ErrDocumentNotFound      = &Error{Code: ErrCodeDocumentNotFound}      //
 	ErrDocumentGone          = &Error{Code: ErrCodeDocumentGone}          // 410 — document deleted or expired
