@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-04
+
 ### Added
 
 - `PROJECT_ROLE_REQUIRED` (403, not retried) and `PROJECT_ACCESS_REQUIRES_PRO`
