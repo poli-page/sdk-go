@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -184,11 +185,37 @@ func TestDocuments_VerifyFile_missingFileIsIOErrorWithoutRequest(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "missing.pdf")
 	_, err := client.Documents.VerifyFile(context.Background(), path)
 	pErr := wantReadIOError(t, err, path)
-	if want := "Failed to read file: " + path + ": no such file or directory"; pErr.Message != want {
-		t.Errorf("Message = %q, want %q", pErr.Message, want)
+	// The reason is the OS's own text: exact on Unix, different on Windows.
+	if runtime.GOOS != "windows" {
+		if want := "Failed to read file: " + path + ": no such file or directory"; pErr.Message != want {
+			t.Errorf("Message = %q, want %q", pErr.Message, want)
+		}
 	}
 	if !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("errors.Is(err, fs.ErrNotExist) = false: the os error must be the Cause")
+	}
+	if n := calls.Load(); n != 0 {
+		t.Errorf("requests = %d, want 0", n)
+	}
+}
+
+func TestDocuments_VerifyFile_cancelledContextIsAbortedWithoutRequest(t *testing.T) {
+	t.Parallel()
+	server, calls, _ := verifyServer(t)
+	client := newTestClient(t, server)
+	path := filepath.Join(t.TempDir(), "doc.pdf")
+	if err := os.WriteFile(path, []byte("abc"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := client.Documents.VerifyFile(ctx, path)
+	var pErr *polipage.Error
+	if !errors.As(err, &pErr) || pErr.Code != polipage.ErrCodeAborted {
+		t.Fatalf("err = %v, want *Error with Code=aborted", err)
+	}
+	if !errors.Is(err, context.Canceled) || pErr.IsRetryable() {
+		t.Errorf("err = %+v, want context.Canceled as the cause and not retryable", pErr)
 	}
 	if n := calls.Load(); n != 0 {
 		t.Errorf("requests = %d, want 0", n)

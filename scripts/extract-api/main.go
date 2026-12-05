@@ -385,6 +385,18 @@ func documentErrors(extra ...errorRow) []errorRow {
 	return append(base, extra...)
 }
 
+// verifyErrors is the error list of the Documents.Verify family: the route
+// has no document id, so no not-found or gone codes.
+func verifyErrors(extra ...errorRow) []errorRow {
+	return append(extra,
+		errorRow{"MISSING_API_KEY", "No API key in the request."},
+		errorRow{"INVALID_API_KEY", "The API key is malformed or revoked."},
+		errorRow{"timeout", "Per-request deadline exceeded. Retryable."},
+		errorRow{"network_error", "TCP/TLS failure reaching the API. Retryable."},
+		errorRow{"INTERNAL_ERROR", "API returned 5xx. Retryable."},
+		invalidResponseRow)
+}
+
 // invalidResponseRow is the error of the methods that expect a JSON answer.
 var invalidResponseRow = errorRow{"invalid_response", "A 2xx answer whose body is not JSON (a proxy or captive portal page). Not retryable."}
 
@@ -446,43 +458,40 @@ var methodTargets = []methodTarget{
 		slug: "documents-proof", displayName: "Documents.Proof",
 		receiver: "Documents", method: "Proof",
 		exampleDir: "documents-proof",
-		errorCodes: append(documentErrors(invalidResponseRow),
-			errorRow{"PROOF_NOT_AVAILABLE", "The document has no recorded hash, so there is nothing to prove (404). Not retryable."},
-			errorRow{"PROOF_SIGNING_UNAVAILABLE", "Poli Page cannot sign the proof right now (503). Retryable."}),
+		// No DOCUMENT_GONE: the proof also answers for a deleted or expired document.
+		errorCodes: []errorRow{
+			{"DOCUMENT_NOT_FOUND", "No stored document matches the supplied id."},
+			{"PROOF_NOT_AVAILABLE", "The document has no recorded hash, so there is nothing to prove (404). Not retryable."},
+			{"PROOF_SIGNING_UNAVAILABLE", "Poli Page cannot sign the proof right now (503). Retryable."},
+			{"VALIDATION_ERROR", "The document id failed validation."},
+			{"MISSING_API_KEY", "No API key in the request."},
+			{"INVALID_API_KEY", "The API key is malformed or revoked."},
+			{"FORBIDDEN", "The key does not have access to the document."},
+			{"timeout", "Per-request deadline exceeded. Retryable."},
+			{"network_error", "TCP/TLS failure reaching the API. Retryable."},
+			{"INTERNAL_ERROR", "API returned 5xx. Retryable."},
+			invalidResponseRow,
+		},
 	},
 	{
 		slug: "documents-verify", displayName: "Documents.Verify",
 		receiver: "Documents", method: "Verify",
 		exampleDir: "documents-verify",
-		errorCodes: []errorRow{
-			{"VALIDATION_ERROR", "The hash is not 64 lowercase hex characters; the SDK sends it as given."},
-			{"INVALID_API_KEY", "The API key is malformed or revoked."},
-			{"INTERNAL_ERROR", "API returned 5xx. Retryable."},
-			invalidResponseRow,
-		},
+		errorCodes: verifyErrors(errorRow{"VALIDATION_ERROR", "The hash is not 64 lowercase hex characters; the SDK sends it as given."}),
 	},
 	{
 		slug: "documents-verify-bytes", displayName: "Documents.VerifyBytes",
 		receiver: "Documents", method: "VerifyBytes",
 		exampleDir: "documents-verify",
-		errorCodes: []errorRow{
-			{"VALIDATION_ERROR", "The API rejected the hash."},
-			{"INVALID_API_KEY", "The API key is malformed or revoked."},
-			{"INTERNAL_ERROR", "API returned 5xx. Retryable."},
-			invalidResponseRow,
-		},
+		errorCodes: verifyErrors(errorRow{"VALIDATION_ERROR", "The API rejected the hash."}),
 	},
 	{
 		slug: "documents-verify-file", displayName: "Documents.VerifyFile",
 		receiver: "Documents", method: "VerifyFile",
 		exampleDir: "documents-verify",
-		errorCodes: []errorRow{
-			{"io_error", "The file could not be read: missing, a directory or other non-regular file, or unreadable (`Failed to read file: <path>: <reason>`, the os error is the Cause). No request is sent. Not retryable."},
-			{"VALIDATION_ERROR", "The API rejected the hash."},
-			{"INVALID_API_KEY", "The API key is malformed or revoked."},
-			{"INTERNAL_ERROR", "API returned 5xx. Retryable."},
-			invalidResponseRow,
-		},
+		errorCodes: verifyErrors(
+			errorRow{"io_error", "The file could not be read: missing, a directory or other non-regular file, or unreadable (`Failed to read file: <path>: <reason>`, the os error is the Cause). No request is sent. Not retryable."},
+			errorRow{"VALIDATION_ERROR", "The API rejected the hash."}),
 	},
 	{
 		slug: "render-to-file", displayName: "RenderToFile",

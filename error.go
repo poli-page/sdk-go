@@ -211,7 +211,8 @@ const (
 	ErrCodeDownloadFailed = "DOWNLOAD_FAILED"
 	// ErrCodeInvalidResponse marks a 2xx API answer whose body is not JSON,
 	// from a method that expects JSON (the render call, Documents.Get,
-	// Documents.Thumbnails). StatusCode is the real 2xx; the JSON syntax
+	// Documents.Thumbnails, Documents.Proof, Documents.Verify). StatusCode is the
+	// real 2xx; the JSON syntax
 	// error is wrapped in Cause. Usually a proxy or captive portal between
 	// the SDK and the API. Never retried.
 	ErrCodeInvalidResponse = "invalid_response"
@@ -293,21 +294,23 @@ const (
 // receivers whose Code equals the sentinel's, with three logical groups
 // (auth, forbidden, rate-limit) that compare equal across related codes.
 var (
-	ErrUnauthorized            = &Error{Code: ErrCodeMissingAPIKey}           // also matches INVALID_API_KEY and API_KEY_EXPIRED
-	ErrForbidden               = &Error{Code: ErrCodeForbidden}               // also matches PROJECT_OUT_OF_SCOPE, PROJECT_ROLE_REQUIRED and PROJECT_ACCESS_REQUIRES_PRO
-	ErrNotFound                = &Error{Code: ErrCodeNotFound}                //
-	ErrDocumentNotFound        = &Error{Code: ErrCodeDocumentNotFound}        //
-	ErrDocumentGone            = &Error{Code: ErrCodeDocumentGone}            // 410 — document deleted or expired
+	ErrUnauthorized          = &Error{Code: ErrCodeMissingAPIKey}         // also matches INVALID_API_KEY and API_KEY_EXPIRED
+	ErrForbidden             = &Error{Code: ErrCodeForbidden}             // also matches PROJECT_OUT_OF_SCOPE, PROJECT_ROLE_REQUIRED and PROJECT_ACCESS_REQUIRES_PRO
+	ErrNotFound              = &Error{Code: ErrCodeNotFound}              //
+	ErrDocumentNotFound      = &Error{Code: ErrCodeDocumentNotFound}      //
+	ErrDocumentGone          = &Error{Code: ErrCodeDocumentGone}          // 410 — document deleted or expired
+	ErrValidation            = &Error{Code: ErrCodeValidationError}       //
+	ErrRateLimit             = &Error{Code: ErrCodeQuotaExceeded}         // also matches OVERAGE_CAP_EXCEEDED
+	ErrTimeout               = &Error{Code: ErrCodeTimeout}               //
+	ErrAborted               = &Error{Code: ErrCodeAborted}               //
+	ErrNetwork               = &Error{Code: ErrCodeNetworkError}          //
+	ErrDownloadFailed        = &Error{Code: ErrCodeDownloadFailed}        //
+	ErrInvalidResponse       = &Error{Code: ErrCodeInvalidResponse}       // 2xx API answer whose body is not JSON
+	ErrIOError               = &Error{Code: ErrCodeIOError}               // RenderToFile could not write the file, or VerifyFile could not read it
+	ErrOrganizationCancelled = &Error{Code: ErrCodeOrganizationCancelled} // 403 — subscription cancelled, service is read-only
+	ErrOrganizationPurged    = &Error{Code: ErrCodeOrganizationPurged}    // 410 — organization data has been purged
+
+	// Document integrity proof.
 	ErrProofNotAvailable       = &Error{Code: ErrCodeProofNotAvailable}       // 404, the document has no recorded hash
 	ErrProofSigningUnavailable = &Error{Code: ErrCodeProofSigningUnavailable} // 503, Poli Page cannot sign the proof now
-	ErrValidation              = &Error{Code: ErrCodeValidationError}         //
-	ErrRateLimit               = &Error{Code: ErrCodeQuotaExceeded}           // also matches OVERAGE_CAP_EXCEEDED
-	ErrTimeout                 = &Error{Code: ErrCodeTimeout}                 //
-	ErrAborted                 = &Error{Code: ErrCodeAborted}                 //
-	ErrNetwork                 = &Error{Code: ErrCodeNetworkError}            //
-	ErrDownloadFailed          = &Error{Code: ErrCodeDownloadFailed}          //
-	ErrInvalidResponse         = &Error{Code: ErrCodeInvalidResponse}         // 2xx API answer whose body is not JSON
-	ErrIOError                 = &Error{Code: ErrCodeIOError}                 // RenderToFile could not write the file
-	ErrOrganizationCancelled   = &Error{Code: ErrCodeOrganizationCancelled}   // 403 — subscription cancelled, service is read-only
-	ErrOrganizationPurged      = &Error{Code: ErrCodeOrganizationPurged}      // 410 — organization data has been purged
 )
