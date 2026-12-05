@@ -385,6 +385,18 @@ func documentErrors(extra ...errorRow) []errorRow {
 	return append(base, extra...)
 }
 
+// verifyErrors is the error list of the Documents.Verify family: the route
+// has no document id, so no not-found or gone codes.
+func verifyErrors(extra ...errorRow) []errorRow {
+	return append(extra,
+		errorRow{"MISSING_API_KEY", "No API key in the request."},
+		errorRow{"INVALID_API_KEY", "The API key is malformed or revoked."},
+		errorRow{"timeout", "Per-request deadline exceeded. Retryable."},
+		errorRow{"network_error", "TCP/TLS failure reaching the API. Retryable."},
+		errorRow{"INTERNAL_ERROR", "API returned 5xx. Retryable."},
+		invalidResponseRow)
+}
+
 // invalidResponseRow is the error of the methods that expect a JSON answer.
 var invalidResponseRow = errorRow{"invalid_response", "A 2xx answer whose body is not JSON (a proxy or captive portal page). Not retryable."}
 
@@ -443,6 +455,45 @@ var methodTargets = []methodTarget{
 		},
 	},
 	{
+		slug: "documents-proof", displayName: "Documents.Proof",
+		receiver: "Documents", method: "Proof",
+		exampleDir: "documents-proof",
+		// No DOCUMENT_GONE: the proof also answers for a deleted or expired document.
+		errorCodes: []errorRow{
+			{"DOCUMENT_NOT_FOUND", "No stored document matches the supplied id."},
+			{"PROOF_NOT_AVAILABLE", "The document has no recorded hash, so there is nothing to prove (404). Not retryable."},
+			{"PROOF_SIGNING_UNAVAILABLE", "Poli Page cannot sign the proof right now (503). Retryable."},
+			{"VALIDATION_ERROR", "The document id failed validation."},
+			{"MISSING_API_KEY", "No API key in the request."},
+			{"INVALID_API_KEY", "The API key is malformed or revoked."},
+			{"FORBIDDEN", "The key does not have access to the document."},
+			{"timeout", "Per-request deadline exceeded. Retryable."},
+			{"network_error", "TCP/TLS failure reaching the API. Retryable."},
+			{"INTERNAL_ERROR", "API returned 5xx. Retryable."},
+			invalidResponseRow,
+		},
+	},
+	{
+		slug: "documents-verify", displayName: "Documents.Verify",
+		receiver: "Documents", method: "Verify",
+		exampleDir: "documents-verify",
+		errorCodes: verifyErrors(errorRow{"VALIDATION_ERROR", "The hash is not 64 lowercase hex characters; the SDK sends it as given."}),
+	},
+	{
+		slug: "documents-verify-bytes", displayName: "Documents.VerifyBytes",
+		receiver: "Documents", method: "VerifyBytes",
+		exampleDir: "documents-verify",
+		errorCodes: verifyErrors(errorRow{"VALIDATION_ERROR", "The API rejected the hash."}),
+	},
+	{
+		slug: "documents-verify-file", displayName: "Documents.VerifyFile",
+		receiver: "Documents", method: "VerifyFile",
+		exampleDir: "documents-verify",
+		errorCodes: verifyErrors(
+			errorRow{"io_error", "The file could not be read: missing, a directory or other non-regular file, or unreadable (`Failed to read file: <path>: <reason>`, the os error is the Cause). No request is sent. Not retryable."},
+			errorRow{"VALIDATION_ERROR", "The API rejected the hash."}),
+	},
+	{
 		slug: "render-to-file", displayName: "RenderToFile",
 		receiver: "", method: "RenderToFile",
 		exampleDir: "render-to-file",
@@ -493,7 +544,7 @@ import MethodSignature from '@preset/components/MethodSignature.astro';
 The client exposes two namespaces:
 
 - [` + "`Render`" + `](./methods/render-pdf/) — render PDFs (in-memory bytes, streaming, or stored documents).
-- [` + "`Documents`" + `](./methods/documents-get/) — fetch, preview, thumbnail, or delete stored documents.
+- [` + "`Documents`" + `](./methods/documents-get/): fetch, preview, thumbnail, delete or prove the integrity of stored documents.
 
 The top-level helper [` + "`RenderToFile`" + `](./methods/render-to-file/) is a thin convenience over ` + "`Render.PDFStream`" + ` that writes directly to disk.
 
@@ -634,6 +685,12 @@ var publicTypes = []string{
 	"RenderInput",
 	"DocumentPreviewResult",
 	"DocumentDescriptor",
+	"DocumentProofResult",
+	"DocumentProof",
+	"DocumentProofDocument",
+	"DocumentProofHashes",
+	"VerifyResult",
+	"IntegrityMatch",
 	"Thumbnail",
 	"ThumbnailOptions",
 	"RenderMetadata",
@@ -705,7 +762,7 @@ func renderErrorsPage() string {
 		{"timeout", "The request did not complete within the configured WithTimeout (`Request timed out after <ms>ms`). Retryable."},
 		{"aborted", "Caller context was cancelled, also during the PDF download (`Request was aborted`). Not retryable."},
 		{"invalid_response", "A 2xx API answer whose body is not JSON, usually a proxy or captive portal page (`Invalid response: HTTP <status> body is not JSON`, real 2xx status kept; ToPayload answers 502). Not retryable."},
-		{"io_error", "RenderToFile could not write the file, or the existing target is read-only or not a regular file (`Failed to write PDF: <path>: <reason>`, the os error is the Cause); the target is left untouched. Not retryable."},
+		{"io_error", "RenderToFile could not write the file, or the existing target is read-only or not a regular file (`Failed to write PDF: <path>: <reason>`, the os error is the Cause); the target is left untouched. Documents.VerifyFile could not read its file: missing, a directory or other non-regular file, or unreadable (`Failed to read file: <path>: <reason>`), and no request is sent. Not retryable."},
 		{"DOWNLOAD_FAILED", "Fetching a presigned PDF URL failed: `Failed to download PDF: HTTP <status>` with the storage status, `Failed to download PDF: network error` without one (also when the connection drops while the body is read), or `Failed to download PDF: timeout` when the download outlasted the timeout. Never retryable, whatever the storage status."},
 	}
 	apiAuth := []row{
@@ -731,6 +788,7 @@ func renderErrorsPage() string {
 		{"TEMPLATE_NOT_FOUND", "No template matches the supplied slug in the published project."},
 		{"DOCUMENT_NOT_FOUND", "No stored document matches the supplied id."},
 		{"DOCUMENT_GONE", "The document was deleted or has expired."},
+		{"PROOF_NOT_AVAILABLE", "Documents.Proof: the document has no recorded hash, so there is nothing to prove (404). Not retryable."},
 	}
 	apiValidation := []row{
 		{"VALIDATION_ERROR", "The request body failed validation (unknown field, bad value)."},
@@ -755,6 +813,7 @@ func renderErrorsPage() string {
 		{"ORGANIZATION_MIGRATING", "The organization is being migrated. Retryable."},
 		{"STORAGE_ACCESS_DENIED", "The organization's own storage bucket refuses access (502). Not retryable: restore the bucket role, then call again."},
 		{"RENDER_TIMEOUT", "The render did not finish in time. Retryable."},
+		{"PROOF_SIGNING_UNAVAILABLE", "Documents.Proof: Poli Page cannot sign the proof right now (503). Retryable."},
 	}
 
 	j := func(rows []row) string {
@@ -862,6 +921,7 @@ func buildMetaSidecar() any {
 		"QUOTA_EXCEEDED", "OVERAGE_CAP_EXCEEDED", "RATE_LIMIT_EXCEEDED",
 		"INTERNAL_ERROR", "PUBLISH_IN_PROGRESS", "ORGANIZATION_MIGRATING",
 		"STORAGE_ACCESS_DENIED", "RENDER_TIMEOUT",
+		"PROOF_NOT_AVAILABLE", "PROOF_SIGNING_UNAVAILABLE",
 	}
 	errs := make([]errCode, 0, len(codes))
 	for _, c := range codes {

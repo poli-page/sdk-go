@@ -159,6 +159,28 @@ err = client.Documents.Delete(ctx, doc.DocumentID)
 
 The presigned URL has a ~15-minute TTL. If `DownloadPDF` fails with `Code: ErrCodeDownloadFailed` (HTTP 403 from S3), call `Documents.Get(ctx, id)` to refresh and retry. `DownloadPDF` is bounded by the client's timeout as a whole; pass `option.WithDownloadTimeout(d)` to use another bound (`0` for none).
 
+## Document integrity
+
+Every stored document carries the SHA-256 of its PDF (`doc.SHA256`, nil when none was recorded or the API predates 0.19). Two things build on it.
+
+`Documents.Proof` returns the proof of a document's generation, and the same proof signed by Poli Page as a compact JWS (ES256). It also answers for a deleted or expired document (`Proof.Document.State` says which). A document with no recorded hash returns `ErrProofNotAvailable` (`404 PROOF_NOT_AVAILABLE`). The SDK does not verify the signature: fetch `/.well-known/jwks.json` and check the `JWS` with a JOSE library.
+
+```go
+res, err := client.Documents.Proof(ctx, doc.DocumentID)
+// res.Proof.Hashes.PdfSha256, res.Proof.Document.State, res.JWS
+```
+
+`Documents.VerifyFile` and `Documents.VerifyBytes` answer "did Poli Page generate this PDF?": they hash it on your machine, call `Documents.Verify` with the hash and return the matching documents of your key's scope, newest first, or an empty `Matches` (never an error). The PDF is never uploaded. `VerifyFile` reads the file as a stream, so its size does not matter; a path that is missing, a directory or another non-regular file returns `Code == ErrCodeIOError` with the message `Failed to read file: <path>: <reason>` and sends no request.
+
+```go
+res, err := client.Documents.VerifyFile(ctx, "invoice.pdf")
+for _, m := range res.Matches {
+    fmt.Println(m.DocumentID, m.CreatedAt, m.State) // State: available, deleted or expired
+}
+```
+
+`Documents.Verify` takes a hash you already have and sends it as given; a value that is not 64 lowercase hex characters gets the API's `400 VALIDATION_ERROR`.
+
 ## Authentication & environments
 
 An API key belongs to one environment of your organization, and its text names that environment: `pp_{env}_` followed by 32 lowercase hex characters. A full key matches:
@@ -188,6 +210,10 @@ A render uses the project's copy published in the key's environment, and `Docume
 | `client.Documents.Preview(ctx, id, opts...)`          | `(*DocumentPreviewResult, error)`    | Stored document's paginated HTML |
 | `client.Documents.Thumbnails(ctx, id, options, opts...)` | `([]Thumbnail, error)`            | Page thumbnails (JPEG/WebP/PNG, base64) |
 | `client.Documents.Delete(ctx, id, opts...)`           | `error`                              | Soft-delete a stored document (a re-delete also succeeds) |
+| `client.Documents.Proof(ctx, id, opts...)`            | `(*DocumentProofResult, error)`      | Integrity proof of a stored document, with its signed JWS |
+| `client.Documents.Verify(ctx, sha256, opts...)`       | `(*VerifyResult, error)`             | Documents whose PDF has this SHA-256 |
+| `client.Documents.VerifyBytes(ctx, data, opts...)`    | `(*VerifyResult, error)`             | Hash the bytes locally, then `Verify` |
+| `client.Documents.VerifyFile(ctx, path, opts...)`     | `(*VerifyResult, error)`             | Hash a file locally (streamed), then `Verify` |
 | `(*DocumentDescriptor).DownloadPDF(ctx)`              | `([]byte, error)`                    | Fetch bytes from the descriptor's presigned URL |
 | `polipage.RenderToFile(ctx, client, in, path)`        | `error`                              | Render and stream to disk |
 

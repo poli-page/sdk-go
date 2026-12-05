@@ -49,6 +49,16 @@ func PathDocumentThumbnails(id string) string {
 	return "/v1/documents/" + url.PathEscape(id) + "/thumbnails"
 }
 
+// PathDocumentProof returns the GET path for a stored document's integrity
+// proof.
+func PathDocumentProof(id string) string {
+	return "/v1/documents/" + url.PathEscape(id) + "/proof"
+}
+
+// PathIntegrityVerify is the POST path that looks up the documents whose PDF
+// has a given SHA-256.
+const PathIntegrityVerify = "/v1/integrity/verify"
+
 // Canonical HTTP header names. Centralised so individual call sites cannot
 // drift on capitalisation; net/http canonicalises on Set but Get-by-string
 // is case-sensitive on raw maps.

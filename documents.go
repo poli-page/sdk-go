@@ -2,6 +2,8 @@ package polipage
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
 	"strconv"
 
@@ -110,6 +112,98 @@ func (d *Documents) Thumbnails(ctx context.Context, id string, options Thumbnail
 		return nil, err
 	}
 	return envelope.Thumbnails, nil
+}
+
+// Proof retrieves the integrity proof of a stored document: the proof of its
+// generation and the same object signed by Poli Page as a compact JWS. Unlike
+// the other Documents methods it also answers for a deleted or expired
+// document ([DocumentProofDocument.State] is "available", "deleted" or
+// "expired"). A document with no recorded hash gets
+// *Error{Code: ErrCodeProofNotAvailable}.
+//
+// The SDK does not verify the signature: fetch /.well-known/jwks.json and
+// use a JOSE library.
+//
+// Spec §7.7.
+func (d *Documents) Proof(ctx context.Context, id string, opts ...option.RequestOption) (*DocumentProofResult, error) {
+	per, err := resolvePerCall(opts)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := d.client.get(ctx, constants.PathDocumentProof(id), per)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	var result DocumentProofResult
+	if err := d.client.decodeJSON(resp, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// Verify looks up the documents of the key's organization, environment and
+// project scope whose PDF has the given SHA-256, newest first. No match is an
+// empty [VerifyResult.Matches], never an error. hash is sent as given: a
+// value that is not 64 lowercase hex characters gets the API's
+// 400 VALIDATION_ERROR.
+//
+// Spec §7.8.
+func (d *Documents) Verify(ctx context.Context, hash string, opts ...option.RequestOption) (*VerifyResult, error) {
+	per, err := resolvePerCall(opts)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := d.client.post(ctx, constants.PathIntegrityVerify, struct {
+		SHA256 string `json:"sha256"`
+	}{hash}, per)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	var result VerifyResult
+	if err := d.client.decodeJSON(resp, &result); err != nil {
+		return nil, err
+	}
+	if result.Matches == nil {
+		result.Matches = []IntegrityMatch{}
+	}
+	return &result, nil
+}
+
+// VerifyBytes hashes data with SHA-256 locally, exactly the bytes it is
+// given, and calls [Documents.Verify]. The PDF is never uploaded.
+//
+// Spec §7.8.
+func (d *Documents) VerifyBytes(ctx context.Context, data []byte, opts ...option.RequestOption) (*VerifyResult, error) {
+	sum := sha256.Sum256(data)
+	return d.Verify(ctx, hex.EncodeToString(sum[:]), opts...)
+}
+
+// VerifyFile hashes the file at path with SHA-256 locally, read as a stream
+// in chunks (never whole into memory), and calls [Documents.Verify]. The file
+// is never uploaded.
+//
+// path must be a regular file, or a symbolic link to one; this is checked
+// before the file is opened. A file that cannot be read (missing, a
+// directory, a FIFO or other non-regular file, unreadable) returns *Error
+// with Code == ErrCodeIOError, no status, the message
+// "Failed to read file: <path>: <reason>" (for example
+// "Failed to read file: /in/invoice.pdf: no such file or directory"), the os
+// error wrapped in Cause, and no request is sent. It is never retryable.
+//
+// Spec §7.8.
+func (d *Documents) VerifyFile(ctx context.Context, path string, opts ...option.RequestOption) (*VerifyResult, error) {
+	if _, err := resolvePerCall(opts); err != nil {
+		return nil, err
+	}
+	hash, herr := hashFile(ctx, path)
+	if herr != nil {
+		return nil, herr
+	}
+	return d.Verify(ctx, hash, opts...)
 }
 
 // Delete soft-deletes a stored document. The PDF is purged from storage;

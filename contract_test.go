@@ -67,6 +67,8 @@ var contractNormalizations = []string{
 	"N-THUMBS-ARRAY",
 	"N-PREVIEW",
 	"N-DESCRIPTOR",
+	"N-PROOF",
+	"N-VERIFY",
 	"N-DURATION-MS",
 }
 
@@ -74,7 +76,7 @@ var contractNormalizations = []string{
 // (N-DESCRIPTOR).
 var descriptorFields = []string{
 	"documentId", "organizationId", "projectId", "projectSlug", "templateId", "templateSlug",
-	"environment", "apiKeyId", "format", "orientation", "locale", "pageCount", "sizeBytes",
+	"environment", "apiKeyId", "format", "orientation", "locale", "pageCount", "sizeBytes", "sha256",
 	"createdAt", "metadata", "presignedPdfUrl", "expiresAt",
 }
 
@@ -486,6 +488,36 @@ func invoke(ctx context.Context, client *polipage.Client, method string, args []
 			v, err := normalizeDescriptor(doc)
 			return v, nil, err
 		}
+	case "documents.proof":
+		if err := argCount(args, 1, 1); err != nil {
+			return nil, nil, err
+		}
+		var id string
+		if err := decodeArg(args, 0, &id); err != nil {
+			return nil, nil, err
+		}
+		proof, err := client.Documents.Proof(ctx, id)
+		if err != nil {
+			return nil, err, nil
+		}
+		// N-PROOF: the typed result keeps the fields of §7.7 only.
+		v, err := jsonValue(proof)
+		return v, nil, err
+	case "documents.verify":
+		if err := argCount(args, 1, 1); err != nil {
+			return nil, nil, err
+		}
+		var hash string
+		if err := decodeArg(args, 0, &hash); err != nil {
+			return nil, nil, err
+		}
+		verified, err := client.Documents.Verify(ctx, hash)
+		if err != nil {
+			return nil, err, nil
+		}
+		// N-VERIFY: the typed result keeps the fields of §7.8 only; Matches is never nil.
+		v, err := jsonValue(verified)
+		return v, nil, err
 	case "documents.get", "documents.preview", "documents.delete":
 		if err := argCount(args, 1, 1); err != nil {
 			return nil, nil, err

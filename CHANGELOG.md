@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `DocumentDescriptor.SHA256` (`*string`): the SHA-256 of the PDF, nil when the
+  API recorded none or predates 0.19.
+- `Documents.Proof(ctx, id)` returns the integrity proof of a stored document
+  and its signed JWS (`DocumentProofResult`, `DocumentProof`,
+  `DocumentProofDocument`, `DocumentProofHashes`). Open values (`State`,
+  `Type`, `Version`) come back as the API sent them. The SDK does not verify
+  the JWS.
+- `Documents.Verify(ctx, sha256)`, `Documents.VerifyBytes(ctx, data)` and
+  `Documents.VerifyFile(ctx, path)` return the documents whose PDF has a given
+  SHA-256 (`VerifyResult`, `IntegrityMatch`; `Matches` is never nil). The two
+  helpers hash locally and never upload the PDF; `VerifyFile` streams the file.
+  A file that cannot be read, or is not a regular file, returns `io_error`
+  (`Failed to read file: <path>: <reason>`) and sends no request.
+- `PROOF_NOT_AVAILABLE` (404, not retried) and `PROOF_SIGNING_UNAVAILABLE`
+  (503, retried) error codes, as `ErrCodeProofNotAvailable`,
+  `ErrCodeProofSigningUnavailable` and the sentinels `ErrProofNotAvailable`,
+  `ErrProofSigningUnavailable`.
+
+### Changed
+
+- CI and the integration tests run the API contract v0.19.0-dev.2.
+
 ## [0.18.0] - 2026-12-04
 
 ### Added

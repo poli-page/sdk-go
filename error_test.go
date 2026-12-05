@@ -74,6 +74,9 @@ func TestError_errorsIsViaSentinels(t *testing.T) {
 		{"FORBIDDEN matches ErrForbidden", &Error{Code: ErrCodeForbidden, StatusCode: 403}, ErrForbidden, true},
 		{"DOCUMENT_GONE matches ErrDocumentGone", &Error{Code: ErrCodeDocumentGone, StatusCode: 410}, ErrDocumentGone, true},
 		{"ORGANIZATION_PURGED does NOT match ErrDocumentGone (distinct 410 codes)", &Error{Code: ErrCodeOrganizationPurged, StatusCode: 410}, ErrDocumentGone, false},
+		{"PROOF_NOT_AVAILABLE matches ErrProofNotAvailable", &Error{Code: ErrCodeProofNotAvailable, StatusCode: 404}, ErrProofNotAvailable, true},
+		{"PROOF_SIGNING_UNAVAILABLE matches ErrProofSigningUnavailable", &Error{Code: ErrCodeProofSigningUnavailable, StatusCode: 503}, ErrProofSigningUnavailable, true},
+		{"PROOF_NOT_AVAILABLE does NOT match ErrDocumentNotFound", &Error{Code: ErrCodeProofNotAvailable, StatusCode: 404}, ErrDocumentNotFound, false},
 		{"VALIDATION_ERROR matches ErrValidation", &Error{Code: ErrCodeValidationError, StatusCode: 400}, ErrValidation, true},
 		{"timeout matches ErrTimeout", &Error{Code: ErrCodeTimeout}, ErrTimeout, true},
 		{"aborted matches ErrAborted", &Error{Code: ErrCodeAborted}, ErrAborted, true},
@@ -277,6 +280,8 @@ func TestErrorCodes_constantSetMatchesContract(t *testing.T) {
 		"STORAGE_ACCESS_DENIED", "ORGANIZATION_MIGRATING", "PROJECT_NOT_FOUND", "TEMPLATE_ERROR", "TEMPLATE_UNSAFE",
 		"THUMBNAILS_NOT_AVAILABLE", "RATE_LIMIT_EXCEEDED", "RENDER_BODY_TOO_LARGE", "DOCUMENT_TOO_LARGE",
 		"RENDER_TIMEOUT",
+		// API codes added with the document integrity proof.
+		"PROOF_NOT_AVAILABLE", "PROOF_SIGNING_UNAVAILABLE",
 	}
 	slices.Sort(got)
 	slices.Sort(want)

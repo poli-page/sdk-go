@@ -29,6 +29,22 @@ func TestPathDocumentThumbnails_escapesID(t *testing.T) {
 	}
 }
 
+func TestPathDocumentProof_escapesID(t *testing.T) {
+	t.Parallel()
+	got := PathDocumentProof("doc a/b")
+	want := "/v1/documents/doc%20a%2Fb/proof"
+	if got != want {
+		t.Fatalf("PathDocumentProof = %q, want %q", got, want)
+	}
+}
+
+func TestPathIntegrityVerify_constant(t *testing.T) {
+	t.Parallel()
+	if PathIntegrityVerify != "/v1/integrity/verify" {
+		t.Errorf("PathIntegrityVerify = %q, want /v1/integrity/verify", PathIntegrityVerify)
+	}
+}
+
 func TestPathRender_constants(t *testing.T) {
 	t.Parallel()
 	if PathRender != "/v1/render" {
