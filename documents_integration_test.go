@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -108,5 +109,62 @@ func TestIntegration_Documents_roundTrip(t *testing.T) {
 	_, err = client.Documents.Get(ctx, created.DocumentID)
 	if !errors.Is(err, polipage.ErrDocumentGone) {
 		t.Fatalf("err = %v, want errors.Is(..., ErrDocumentGone)", err)
+	}
+}
+
+// TestIntegration_Documents_integrityProof renders a document, reads its
+// proof, and finds the document again from the bytes of its PDF.
+func TestIntegration_Documents_integrityProof(t *testing.T) {
+	client := integrationClient(t)
+	ctx := context.Background()
+
+	in := integrationInput()
+	in.Data = map[string]any{"id": time.Now().UnixNano()}
+	created, err := client.Render.Document(ctx, in)
+	if err != nil {
+		t.Fatalf("Render.Document err = %v", err)
+	}
+	if created.SHA256 == nil {
+		t.Fatal("Render.Document returned no sha256")
+	}
+
+	// The proof's PDF hash is the descriptor's, and the JWS has three parts.
+	res, err := client.Documents.Proof(ctx, created.DocumentID)
+	if err != nil {
+		t.Fatalf("Documents.Proof err = %v", err)
+	}
+	if res.Proof.Hashes.PdfSha256 != *created.SHA256 {
+		t.Errorf("proof pdfSha256 = %q, want the descriptor's %q", res.Proof.Hashes.PdfSha256, *created.SHA256)
+	}
+	if parts := strings.Split(res.JWS, "."); len(parts) != 3 {
+		t.Errorf("jws has %d dot-separated parts, want 3", len(parts))
+	}
+
+	// VerifyBytes of the downloaded PDF finds the render.
+	pdf, err := created.DownloadPDF(ctx)
+	if err != nil {
+		t.Fatalf("DownloadPDF err = %v", err)
+	}
+	verified, err := client.Documents.VerifyBytes(ctx, pdf)
+	if err != nil {
+		t.Fatalf("Documents.VerifyBytes err = %v", err)
+	}
+	found := false
+	for _, m := range verified.Matches {
+		if m.DocumentID == created.DocumentID {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("VerifyBytes matches = %+v, want one for document %s", verified.Matches, created.DocumentID)
+	}
+
+	// A hash nothing has gives no match, not an error.
+	none, err := client.Documents.Verify(ctx, strings.Repeat("0", 64))
+	if err != nil {
+		t.Fatalf("Documents.Verify err = %v", err)
+	}
+	if len(none.Matches) != 0 {
+		t.Errorf("Verify of 64 zeros matches = %+v, want none", none.Matches)
 	}
 }

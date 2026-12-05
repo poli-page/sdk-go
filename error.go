@@ -221,7 +221,9 @@ const (
 	ErrCodeInternalError = "INTERNAL_ERROR"
 	// ErrCodeIOError marks a file [RenderToFile] could not write (creating
 	// the parent directory, the temporary file, writing it or renaming it
-	// into place). No status; never retried. The underlying os error is
+	// into place), or a file [Documents.VerifyFile] could not read (missing,
+	// a directory or other non-regular file, unreadable). No status; never
+	// retried. The underlying os error is
 	// wrapped in Cause — use errors.As(*os.PathError) to inspect.
 	ErrCodeIOError = "io_error"
 )
@@ -270,6 +272,12 @@ const (
 	ErrCodePublishInProgress   = "PUBLISH_IN_PROGRESS"
 	ErrCodeStorageAccessDenied = "STORAGE_ACCESS_DENIED"
 	ErrCodeRenderTimeout       = "RENDER_TIMEOUT"
+	// ErrCodeProofNotAvailable is a 404 from Documents.Proof: the document
+	// has no recorded hash, so there is nothing to prove. Not retried.
+	ErrCodeProofNotAvailable = "PROOF_NOT_AVAILABLE"
+	// ErrCodeProofSigningUnavailable is a 503 from Documents.Proof: Poli Page
+	// cannot sign right now. Retried like any 5xx.
+	ErrCodeProofSigningUnavailable = "PROOF_SIGNING_UNAVAILABLE"
 	// ErrCodeAPIInternalError shares the wire value "INTERNAL_ERROR" with
 	// ErrCodeInternalError; kept as a separate constant for call-site clarity.
 	ErrCodeAPIInternalError = "INTERNAL_ERROR"
@@ -285,19 +293,21 @@ const (
 // receivers whose Code equals the sentinel's, with three logical groups
 // (auth, forbidden, rate-limit) that compare equal across related codes.
 var (
-	ErrUnauthorized          = &Error{Code: ErrCodeMissingAPIKey}         // also matches INVALID_API_KEY and API_KEY_EXPIRED
-	ErrForbidden             = &Error{Code: ErrCodeForbidden}             // also matches PROJECT_OUT_OF_SCOPE, PROJECT_ROLE_REQUIRED and PROJECT_ACCESS_REQUIRES_PRO
-	ErrNotFound              = &Error{Code: ErrCodeNotFound}              //
-	ErrDocumentNotFound      = &Error{Code: ErrCodeDocumentNotFound}      //
-	ErrDocumentGone          = &Error{Code: ErrCodeDocumentGone}          // 410 — document deleted or expired
-	ErrValidation            = &Error{Code: ErrCodeValidationError}       //
-	ErrRateLimit             = &Error{Code: ErrCodeQuotaExceeded}         // also matches OVERAGE_CAP_EXCEEDED
-	ErrTimeout               = &Error{Code: ErrCodeTimeout}               //
-	ErrAborted               = &Error{Code: ErrCodeAborted}               //
-	ErrNetwork               = &Error{Code: ErrCodeNetworkError}          //
-	ErrDownloadFailed        = &Error{Code: ErrCodeDownloadFailed}        //
-	ErrInvalidResponse       = &Error{Code: ErrCodeInvalidResponse}       // 2xx API answer whose body is not JSON
-	ErrIOError               = &Error{Code: ErrCodeIOError}               // RenderToFile could not write the file
-	ErrOrganizationCancelled = &Error{Code: ErrCodeOrganizationCancelled} // 403 — subscription cancelled, service is read-only
-	ErrOrganizationPurged    = &Error{Code: ErrCodeOrganizationPurged}    // 410 — organization data has been purged
+	ErrUnauthorized            = &Error{Code: ErrCodeMissingAPIKey}           // also matches INVALID_API_KEY and API_KEY_EXPIRED
+	ErrForbidden               = &Error{Code: ErrCodeForbidden}               // also matches PROJECT_OUT_OF_SCOPE, PROJECT_ROLE_REQUIRED and PROJECT_ACCESS_REQUIRES_PRO
+	ErrNotFound                = &Error{Code: ErrCodeNotFound}                //
+	ErrDocumentNotFound        = &Error{Code: ErrCodeDocumentNotFound}        //
+	ErrDocumentGone            = &Error{Code: ErrCodeDocumentGone}            // 410 — document deleted or expired
+	ErrProofNotAvailable       = &Error{Code: ErrCodeProofNotAvailable}       // 404, the document has no recorded hash
+	ErrProofSigningUnavailable = &Error{Code: ErrCodeProofSigningUnavailable} // 503, Poli Page cannot sign the proof now
+	ErrValidation              = &Error{Code: ErrCodeValidationError}         //
+	ErrRateLimit               = &Error{Code: ErrCodeQuotaExceeded}           // also matches OVERAGE_CAP_EXCEEDED
+	ErrTimeout                 = &Error{Code: ErrCodeTimeout}                 //
+	ErrAborted                 = &Error{Code: ErrCodeAborted}                 //
+	ErrNetwork                 = &Error{Code: ErrCodeNetworkError}            //
+	ErrDownloadFailed          = &Error{Code: ErrCodeDownloadFailed}          //
+	ErrInvalidResponse         = &Error{Code: ErrCodeInvalidResponse}         // 2xx API answer whose body is not JSON
+	ErrIOError                 = &Error{Code: ErrCodeIOError}                 // RenderToFile could not write the file
+	ErrOrganizationCancelled   = &Error{Code: ErrCodeOrganizationCancelled}   // 403 — subscription cancelled, service is read-only
+	ErrOrganizationPurged      = &Error{Code: ErrCodeOrganizationPurged}      // 410 — organization data has been purged
 )

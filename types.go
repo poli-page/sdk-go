@@ -134,6 +134,11 @@ type DocumentDescriptor struct {
 	PageCount int   `json:"pageCount"`
 	SizeBytes int64 `json:"sizeBytes"`
 
+	// SHA256 is the SHA-256 of the PDF, 64 lowercase hex characters. Nil
+	// when the API recorded none, or when it predates the integrity proof
+	// (API before 0.19) and does not send the field.
+	SHA256 *string `json:"sha256"`
+
 	CreatedAt string `json:"createdAt"`
 	ExpiresAt string `json:"expiresAt"`
 
@@ -150,4 +155,84 @@ type DocumentDescriptor struct {
 	// Set by the SDK after JSON-decode; nil for descriptors built outside
 	// of a Render.Document / Documents.Get call.
 	client *Client
+}
+
+// DocumentProofResult is the result of [Documents.Proof]: the proof of a
+// document's generation and the same object signed by Poli Page as a
+// compact JWS (ES256). The SDK does not verify the signature; use a JOSE
+// library with the keys of /.well-known/jwks.json. JWS holds the whole
+// signed payload, including fields this SDK does not know.
+type DocumentProofResult struct {
+	Proof DocumentProof `json:"proof"`
+	JWS   string        `json:"jws"`
+}
+
+// DocumentProof is the payload of a proof. Type, Version and
+// Document.State are open sets: values this SDK does not know come back
+// unchanged. Fields it does not know are dropped; the JWS still holds them.
+type DocumentProof struct {
+	// Iss is the issuer of the proof.
+	Iss string `json:"iss"`
+	// IAT is the issue time, in seconds since the epoch.
+	IAT int64 `json:"iat"`
+	// Type is the kind of proof, "poli-page.document-proof" today.
+	Type string `json:"type"`
+	// Version is the version of the payload layout, 1 today.
+	Version  int                   `json:"version"`
+	Document DocumentProofDocument `json:"document"`
+	Hashes   DocumentProofHashes   `json:"hashes"`
+	// EngineVersion is the version of the rendering engine; nil when it was
+	// not recorded.
+	EngineVersion *string `json:"engineVersion"`
+}
+
+// DocumentProofDocument is the document a proof is about.
+type DocumentProofDocument struct {
+	ID             string  `json:"id"`
+	OrganizationID string  `json:"organizationId"`
+	ProjectID      *string `json:"projectId"`
+	ProjectSlug    *string `json:"projectSlug"`
+	TemplateSlug   *string `json:"templateSlug"`
+	// Environment is the name of the environment the document was rendered
+	// in, returned as the API sent it.
+	Environment string `json:"environment"`
+	CreatedAt   string `json:"createdAt"`
+	PageCount   int    `json:"pageCount"`
+	SizeBytes   int64  `json:"sizeBytes"`
+	Format      string `json:"format"`
+	// State is "available", "deleted" or "expired" today; an open set,
+	// returned as the API sent it.
+	State string `json:"state"`
+}
+
+// DocumentProofHashes are the hashes recorded for a document.
+type DocumentProofHashes struct {
+	// PdfSha256 is the SHA-256 of the PDF, 64 lowercase hex characters.
+	PdfSha256 string `json:"pdfSha256"`
+	// DataSha256 is the hash of the render's data in canonical form; nil
+	// when not recorded.
+	DataSha256 *string `json:"dataSha256"`
+	// BundleHash is the hash of the template bundle; nil when not recorded.
+	BundleHash *string `json:"bundleHash"`
+}
+
+// VerifyResult is the result of [Documents.Verify], [Documents.VerifyBytes]
+// and [Documents.VerifyFile]. Matches is never nil: no match is an empty
+// slice, never an error.
+type VerifyResult struct {
+	Matches []IntegrityMatch `json:"matches"`
+}
+
+// IntegrityMatch is a document whose PDF has the hash that was verified.
+type IntegrityMatch struct {
+	DocumentID   string  `json:"documentId"`
+	ProjectSlug  *string `json:"projectSlug"`
+	TemplateSlug *string `json:"templateSlug"`
+	// Environment is the name of the environment the document was rendered
+	// in, returned as the API sent it.
+	Environment string `json:"environment"`
+	CreatedAt   string `json:"createdAt"`
+	// State is "available", "deleted" or "expired" today; an open set,
+	// returned as the API sent it.
+	State string `json:"state"`
 }

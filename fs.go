@@ -2,6 +2,8 @@ package polipage
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -167,16 +169,76 @@ func realDir(dir string) string {
 // reason names the path the caller passed, never the temporary file, with
 // the os error's own text; the os error itself is the Cause.
 func writeError(path string, err error) *Error {
-	reason := err.Error()
+	return &Error{Code: ErrCodeIOError, Message: fmt.Sprintf("Failed to write PDF: %s: %s", path, errorReason(err)), Cause: err}
+}
+
+// readError is VerifyFile's error for a file it could not read, built like
+// [writeError]: the reason names the path the caller passed, with the os
+// error's own text; the os error itself is the Cause.
+func readError(path string, err error) *Error {
+	return &Error{Code: ErrCodeIOError, Message: fmt.Sprintf("Failed to read file: %s: %s", path, errorReason(err)), Cause: err}
+}
+
+// errorReason is the text of the os error itself, without the operation and
+// path of an *fs.PathError or *os.LinkError.
+func errorReason(err error) string {
 	var pathErr *fs.PathError
 	var linkErr *os.LinkError
 	switch {
 	case errors.As(err, &linkErr):
-		reason = linkErr.Err.Error()
+		return linkErr.Err.Error()
 	case errors.As(err, &pathErr):
-		reason = pathErr.Err.Error()
+		return pathErr.Err.Error()
 	}
-	return &Error{Code: ErrCodeIOError, Message: fmt.Sprintf("Failed to write PDF: %s: %s", path, reason), Cause: err}
+	return err.Error()
+}
+
+// hashFile returns the SHA-256 of the regular file at path, read as a stream
+// in chunks so that memory stays bounded whatever the file's size. The
+// path's attributes are checked first, following symbolic links: anything but
+// a regular file (a directory, FIFO, socket or device) is refused without
+// being opened, because opening a FIFO blocks until a writer shows up. A
+// failure is an *Error with Code == ErrCodeIOError; a canceled ctx stops the
+// read with Code == ErrCodeAborted (or ErrCodeTimeout).
+func hashFile(ctx context.Context, path string) (string, *Error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", readError(path, err)
+	}
+	if !info.Mode().IsRegular() {
+		return "", readError(path, &fs.PathError{Op: "open", Path: path, Err: errNotRegularFile})
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return "", readError(path, err)
+	}
+	defer func() { _ = f.Close() }()
+
+	h := sha256.New()
+	src := &ctxReader{ctx: ctx, r: f}
+	if _, err := io.Copy(h, src); err != nil {
+		if src.ctxErr != nil {
+			return "", mapContextError(src.ctxErr)
+		}
+		return "", readError(path, err)
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// ctxReader stops reading once its context is done, remembering why, so that
+// a cancellation is told apart from a failed read.
+type ctxReader struct {
+	ctx    context.Context
+	r      io.Reader
+	ctxErr error
+}
+
+func (r *ctxReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		r.ctxErr = err
+		return 0, err
+	}
+	return r.r.Read(p)
 }
 
 // readErrorReader remembers the error its reader returned, so that an
