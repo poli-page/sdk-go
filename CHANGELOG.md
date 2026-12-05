@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-05
+
 ### Added
 
 - `DocumentDescriptor.SHA256` (`*string`): the SHA-256 of the PDF, nil when the
@@ -29,7 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- CI and the integration tests run the API contract v0.19.0-dev.2.
+- CI and the integration tests run the API contract v0.19.0.
 
 ## [0.18.0] - 2026-12-04
 
