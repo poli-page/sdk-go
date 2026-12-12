@@ -1,6 +1,7 @@
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { lintCanonicalSlugs } from '../preset/index.js';
+import { formatLintFailure, listMdxPages } from '../preset/remark/shared.js';
 
 // This site has no home page: `/` redirects to the Install page (see the
 // `redirects` in astro.config.mjs). The vendored preset's `canonicalSlugs`
@@ -15,32 +16,25 @@ export const canonicalSlugsNoHome = function (options = {}) {
   const profile = options.profile ?? 'sdk';
   return (_tree, file) => {
     const docsRoot = join(file.cwd, 'src', 'content', 'docs');
-    if (!cached || cached.docsRoot !== docsRoot) {
-      const pages = listPages(docsRoot);
+    const key = `${profile}\0${docsRoot}`;
+    if (!cached || cached.key !== key) {
+      const pages = listMdxPages(docsRoot);
       const repoHasMigrationGuide = existsSync(join(dirname(file.cwd), 'MIGRATION.md'));
       cached = {
-        docsRoot,
+        key,
+        pages: new Set(pages),
         errs: lintCanonicalSlugs([...pages, HOME], { profile, repoHasMigrationGuide }),
       };
     }
     const here = relative(docsRoot, file.path ?? '');
-    const mine = cached.errs.filter((e) => e.file === here);
+    // As the preset does: a violation about a page that does not exist (a
+    // missing required page) has no page of its own, so every page reports it.
+    const mine = cached.errs.filter((e) => e.file === here || !cached.pages.has(e.file));
     for (const e of mine) {
       file.message(`[${e.rule}] ${e.message}`, { line: e.line || 1, column: 1 });
     }
     if (mine.length > 0) {
-      const lines = mine.map((e) => `  ${e.file}:${e.line}  [${e.rule}]  ${e.message}`);
-      file.fail(new Error([`canonical-slugs: ${mine.length} violation(s) at ${here}`, ...lines].join('\n')));
+      file.fail(new Error(formatLintFailure(`canonical-slugs: ${mine.length} violation(s) at ${here}`, mine)));
     }
   };
 };
-
-function listPages(root, prefix = '') {
-  const out = [];
-  for (const entry of readdirSync(root, { withFileTypes: true })) {
-    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
-    if (entry.isDirectory()) out.push(...listPages(join(root, entry.name), rel));
-    else if (entry.name.endsWith('.mdx')) out.push(rel);
-  }
-  return out;
-}
