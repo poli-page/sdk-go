@@ -7,8 +7,9 @@ import { unified } from '@astrojs/markdown-remark';
 import {
   polipagePreset,
   enforcePageShape,
-  canonicalSlugs,
 } from './src/preset/index.js';
+import { canonicalSlugsNoHome } from './src/lint/canonical-slugs-no-home.js';
+import { withTheme } from './src/preset/theme/with-theme.js';
 
 // The preset lives at docs/src/preset/. It's vendored from the
 // sdk-docs-preset reference repo; see docs/src/preset/README.md.
@@ -19,13 +20,16 @@ const presetRoot = fileURLToPath(new URL('./src/preset', import.meta.url));
 
 // The page-set lint, with the SDK profile (the default). It goes in both places:
 // `markdown.processor` lints `.md` pages, `mdx()` lints `.mdx` pages.
-const lint = [enforcePageShape, canonicalSlugs];
+// `canonicalSlugsNoHome` is the preset's `canonicalSlugs` for a site with no home page.
+const lint = [enforcePageShape, canonicalSlugsNoHome];
 
 // Run `astro build` from this folder (`npm run build` in docs/): the preset
 // and the lint read the pages from the working directory.
 export default defineConfig({
   site: 'https://poli-page.github.io',
   base: '/sdk-go',
+  // The site has no home page: `/` opens on Install.
+  redirects: { '/': '/sdk-go/getting-started/install/' },
   vite: {
     resolve: {
       alias: { '@preset': presetRoot },
@@ -36,14 +40,16 @@ export default defineConfig({
   },
   integrations: [
     starlight(
-      polipagePreset({
-        language: 'go',
-        repo: 'poli-page/sdk-go',
-        package: { kind: 'go-module', path: 'github.com/poli-page/sdk-go' },
-        minRuntime: '1.25',
-      }),
+      withTheme(
+        polipagePreset({
+          language: 'go',
+          repo: 'poli-page/sdk-go',
+          package: { kind: 'go-module', path: 'github.com/poli-page/sdk-go' },
+          minRuntime: '1.25',
+        }),
+      ),
     ),
     // After starlight(), so Starlight uses this mdx() instead of its own.
-    mdx({ optimize: true, remarkPlugins: lint }),
+    mdx({ optimize: true, gfm: true, remarkPlugins: lint }),
   ],
 });
