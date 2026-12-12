@@ -198,11 +198,12 @@ var (
 )
 
 func escapeFrontmatter(s string) string {
-	s = strings.ReplaceAll(s, "\"", "\\\"")
 	s = strings.ReplaceAll(s, "\n", " ")
-	if len(s) > 150 {
-		s = s[:150]
+	if r := []rune(s); len(r) > 150 {
+		s = string(r[:150])
 	}
+	s = strings.ReplaceAll(s, "\\", "\\\\")
+	s = strings.ReplaceAll(s, "\"", "\\\"")
 	return s
 }
 
@@ -584,7 +585,7 @@ func renderMethodPage(m methodTarget, pkgs map[string]*pkgInfo, example string) 
 
 	return `---
 title: ` + m.displayName + `
-description: ` + description + `
+description: "` + description + `"
 sidebar:
   label: ` + m.displayName + `
 ---
