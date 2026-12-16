@@ -32,7 +32,7 @@ go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2
 
 CI also runs `contract_test.go` against the
 [Poli Page API contract](https://github.com/poli-page/api-contract), pinned by
-commit in `.github/workflows/ci.yml`: every SDK case of `contract.json` runs
+commit in `api-contract.pin`: every SDK case of `contract.json` runs
 against a local mock server. Without `POLI_CONTRACT` the test is skipped
 locally (and fails when `CI` is set). To run it, download that version's
 `contract.json` and run `POLI_CONTRACT=<path to contract.json> go test ./...`.
