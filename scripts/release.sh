@@ -6,7 +6,7 @@
 #   scripts/release.sh --dry-run vX.Y.Z    # everything except the tag
 #
 # Pre-flight refuses a tag whose major.minor differs from the API contract
-# pinned in .github/workflows/ci.yml (scripts/check-contract-version.sh).
+# pinned in api-contract.pin (scripts/check-contract-version.sh).
 #
 # Pushing the tag is a separate manual step (`git push origin vX.Y.Z`) so
 # the release moment stays explicit. There is no CI workflow that auto-
@@ -127,8 +127,8 @@ ok "no known vulns"
 step "go test -race -count=1 ./... (unit and API contract tests)"
 # contract_test.go runs the API contract cases. Use the contract version CI
 # pins, unless POLI_CONTRACT already names a contract.json.
-contract_sha=$(sed -n 's|.*uses: poli-page/api-contract@\([0-9a-f]\{40\}\).*|\1|p' .github/workflows/ci.yml | head -n 1)
-[[ -n "$contract_sha" ]] || fail "no poli-page/api-contract pin found in .github/workflows/ci.yml"
+contract_sha=$(sed -n '1s/^\([0-9a-f]\{40\}\) v[0-9][0-9A-Za-z.-]*$/\1/p' api-contract.pin 2>/dev/null || true)
+[[ -n "$contract_sha" ]] || fail "api-contract.pin: the first line must be '<40-hex commit> vX.Y.Z'"
 if [[ -z "${POLI_CONTRACT:-}" ]]; then
   POLI_CONTRACT="$(mktemp -d)/contract.json"
   curl -fsSL "https://raw.githubusercontent.com/poli-page/api-contract/$contract_sha/contract.json" -o "$POLI_CONTRACT" \
