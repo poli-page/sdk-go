@@ -14,7 +14,7 @@ import (
 )
 
 // TestIntegration_Documents_roundTrip drives the full stored-document
-// lifecycle against the develop API:
+// lifecycle against the deployed API:
 //
 //	Render.Document → Documents.Get → DownloadPDF → Documents.Thumbnails
 //	→ Documents.Preview → Documents.Delete (twice) → Documents.Get

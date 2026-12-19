@@ -1,7 +1,7 @@
 name: Integration
 
 on:
-  # Nightly run against develop so we catch API drift without waiting for
+  # Nightly run against the API so we catch API drift without waiting for
   # the next PR. Cron is UTC.
   schedule:
     - cron: "37 3 * * *"
