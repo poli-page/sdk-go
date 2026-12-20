@@ -7,15 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `DocumentDescriptor.DeleteAfter` (`*string`, ISO 8601): when the API deletes
+  the document, nil when it is kept until deleted or the API predates 0.26.
+- `DocumentDescriptor.Storage` (`string`): `"ephemeral"`, `"permanent"`, or
+  any value a newer API adds, returned as is; empty when the API predates
+  0.26. The SDK never compares `DeleteAfter` with its own clock: a deleted
+  document is the API's `410 DOCUMENT_GONE`.
+
 ### Changed
 
 - CI, the integration tests and the Release workflow run the API contract
-  v0.25.0 (pinned in `api-contract.pin`). The new `/v1/preview`,
-  `/v1/me` and `/v1/projects/:project/uploads` routes and the publish upload
-  error codes (`PROJECT_TOO_LARGE`, `UPLOAD_NOT_FOUND`,
-  `UPLOAD_CHECKSUM_MISMATCH`, `UPLOAD_FILE_MISSING`) are not exposed by this
-  SDK; the `render.preview` and `auth.whoami` contract cases are listed in
-  `tests/contract-skip.json`. No SDK behaviour changes.
+  v0.26.0-dev.1 (pinned in `api-contract.pin`). The `/v1/preview`, `/v1/me`
+  and `/v1/projects/:project/uploads` routes and the publish upload error
+  codes (`PROJECT_TOO_LARGE`, `UPLOAD_NOT_FOUND`, `UPLOAD_CHECKSUM_MISMATCH`,
+  `UPLOAD_FILE_MISSING`), new in v0.25.0, are not exposed by this SDK; the
+  `render.preview` and `auth.whoami` contract cases are listed in
+  `tests/contract-skip.json`.
 
 ## [0.19.0] - 2026-12-05
 

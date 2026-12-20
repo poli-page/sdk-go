@@ -110,8 +110,8 @@ type Thumbnail struct {
 // echoes caller-supplied data.
 //
 // Nullable wire fields (ProjectID, ProjectSlug, TemplateID, TemplateSlug,
-// APIKeyID, Orientation, Locale) are *string so the SDK can distinguish
-// JSON null from an empty string.
+// APIKeyID, Orientation, Locale, SHA256, DeleteAfter) are *string so the
+// SDK can distinguish JSON null from an empty string.
 type DocumentDescriptor struct {
 	DocumentID     string `json:"documentId"`
 	OrganizationID string `json:"organizationId"`
@@ -140,6 +140,19 @@ type DocumentDescriptor struct {
 	SHA256 *string `json:"sha256"`
 
 	CreatedAt string `json:"createdAt"`
+
+	// DeleteAfter is when the API deletes the document (ISO 8601), nil when
+	// it is kept until deleted, or when the API predates 0.26 and does not
+	// send the field. The SDK never compares it with its own clock: a
+	// document past it is the API's 410 DOCUMENT_GONE.
+	DeleteAfter *string `json:"deleteAfter"`
+
+	// Storage is how the document is stored ("ephemeral", "permanent", or
+	// any value a newer API adds), returned as the API sent it. Empty when
+	// the API predates 0.26 and does not send the field.
+	Storage string `json:"storage"`
+
+	// ExpiresAt is when PresignedPDFURL stops working, not the document.
 	ExpiresAt string `json:"expiresAt"`
 
 	// Metadata is the caller-supplied metadata echoed by the server. Always

@@ -461,3 +461,45 @@ func TestDocuments_Get_perCallWithRequestTimeoutOverridesClient(t *testing.T) {
 		t.Fatalf("err = %v, want errors.Is(..., ErrTimeout)", err)
 	}
 }
+
+func TestDocuments_Get_decodesDeleteAfterAndStorage(t *testing.T) {
+	t.Parallel()
+	expiresAt := `"expiresAt":"2026-05-21T10:15:00Z"`
+	deleteAfter := "2026-05-28T10:00:00.000Z"
+	cases := []struct {
+		name            string
+		fields          string
+		wantDeleteAfter *string
+		wantStorage     string
+	}{
+		{"ephemeral with a deletion date", `"deleteAfter":"2026-05-28T10:00:00.000Z","storage":"ephemeral",`, &deleteAfter, "ephemeral"},
+		{"permanent with a null deletion date", `"deleteAfter":null,"storage":"permanent",`, nil, "permanent"},
+		{"unknown storage kept as is", `"deleteAfter":null,"storage":"archive-cold",`, nil, "archive-cold"},
+		{"fields absent (older API)", ``, nil, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			body := strings.Replace(canonicalDescriptorJSON(), expiresAt, tc.fields+expiresAt, 1)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, body)
+			}))
+			defer server.Close()
+
+			doc, err := newTestClient(t, server).Documents.Get(context.Background(), "doc_abc")
+			if err != nil {
+				t.Fatalf("Get err = %v", err)
+			}
+			switch {
+			case tc.wantDeleteAfter == nil && doc.DeleteAfter != nil:
+				t.Errorf("DeleteAfter = %q, want nil", *doc.DeleteAfter)
+			case tc.wantDeleteAfter != nil && (doc.DeleteAfter == nil || *doc.DeleteAfter != *tc.wantDeleteAfter):
+				t.Errorf("DeleteAfter = %v, want %q", doc.DeleteAfter, *tc.wantDeleteAfter)
+			}
+			if doc.Storage != tc.wantStorage {
+				t.Errorf("Storage = %q, want %q", doc.Storage, tc.wantStorage)
+			}
+		})
+	}
+}
