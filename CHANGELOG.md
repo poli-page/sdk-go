@@ -10,10 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - CI, the integration tests and the Release workflow run the API contract
-  v0.24.0 (pinned in `api-contract.pin`). The new `/v1/preview` and
-  `/v1/projects/:project/uploads` routes and the publish upload error codes
-  (`PROJECT_TOO_LARGE`, `UPLOAD_NOT_FOUND`, `UPLOAD_CHECKSUM_MISMATCH`,
-  `UPLOAD_FILE_MISSING`) are not exposed by this SDK; no SDK behaviour changes.
+  v0.25.0 (pinned in `api-contract.pin`). The new `/v1/preview`,
+  `/v1/me` and `/v1/projects/:project/uploads` routes and the publish upload
+  error codes (`PROJECT_TOO_LARGE`, `UPLOAD_NOT_FOUND`,
+  `UPLOAD_CHECKSUM_MISMATCH`, `UPLOAD_FILE_MISSING`) are not exposed by this
+  SDK; the `render.preview` and `auth.whoami` contract cases are listed in
+  `tests/contract-skip.json`. No SDK behaviour changes.
 
 ## [0.19.0] - 2026-12-05
 
