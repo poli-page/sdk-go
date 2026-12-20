@@ -68,6 +68,8 @@ pdf, err := doc.DownloadPDF(ctx)
 
 `PresignedPDFURL` has a 15-minute TTL. If it expires, call `client.Documents.Get(ctx, documentID)` to refresh.
 
+`Storage` tells how the document is kept (`"ephemeral"`, `"permanent"`, or a value a newer API adds, returned as is). An ephemeral document is deleted at `DeleteAfter` (ISO 8601; nil for a document kept until you delete it), so an application that needs the PDF downloads it right after the render. The SDK does not compare `DeleteAfter` with its own clock: a document already gone returns the API's `410 DOCUMENT_GONE` error.
+
 ## Example
 
 ```go
