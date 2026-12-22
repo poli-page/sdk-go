@@ -10,6 +10,7 @@ import {
 } from './src/preset/index.js';
 import { canonicalSlugsNoHome } from './src/lint/canonical-slugs-no-home.js';
 import { withTheme } from './src/preset/theme/with-theme.js';
+import { rehypeInlineCodeBreaks } from './src/preset/theme/inline-code-breaks.js';
 
 // The preset lives at docs/src/preset/. It's vendored from the
 // sdk-docs-preset reference repo; see docs/src/preset/README.md.
@@ -36,7 +37,11 @@ export default defineConfig({
     },
   },
   markdown: {
-    processor: unified({ remarkPlugins: lint }),
+    // `rehypeInlineCodeBreaks` keeps inline code chips whole and lets a wide table
+    // scroll. It goes here only: `.mdx` pages inherit this list, along with what
+    // Starlight and Expressive Code add to it. A `rehypePlugins` on `mdx()` would
+    // replace that list, and code blocks and heading anchors would be lost.
+    processor: unified({ remarkPlugins: lint, rehypePlugins: [rehypeInlineCodeBreaks] }),
   },
   integrations: [
     starlight(
