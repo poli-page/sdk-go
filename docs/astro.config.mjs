@@ -24,10 +24,6 @@ const presetRoot = fileURLToPath(new URL('./src/preset', import.meta.url));
 // `canonicalSlugsNoHome` is the preset's `canonicalSlugs` for a site with no home page.
 const lint = [enforcePageShape, canonicalSlugsNoHome];
 
-// Keeps inline code chips whole and lets a wide table scroll. Like the lint, it
-// goes in both places.
-const rehypePlugins = [rehypeInlineCodeBreaks];
-
 // Run `astro build` from this folder (`npm run build` in docs/): the preset
 // and the lint read the pages from the working directory.
 export default defineConfig({
@@ -41,7 +37,11 @@ export default defineConfig({
     },
   },
   markdown: {
-    processor: unified({ remarkPlugins: lint, rehypePlugins }),
+    // `rehypeInlineCodeBreaks` keeps inline code chips whole and lets a wide table
+    // scroll. It goes here only: `.mdx` pages inherit this list, along with what
+    // Starlight and Expressive Code add to it. A `rehypePlugins` on `mdx()` would
+    // replace that list, and code blocks and heading anchors would be lost.
+    processor: unified({ remarkPlugins: lint, rehypePlugins: [rehypeInlineCodeBreaks] }),
   },
   integrations: [
     starlight(
@@ -55,6 +55,6 @@ export default defineConfig({
       ),
     ),
     // After starlight(), so Starlight uses this mdx() instead of its own.
-    mdx({ optimize: true, gfm: true, remarkPlugins: lint, rehypePlugins }),
+    mdx({ optimize: true, gfm: true, remarkPlugins: lint }),
   ],
 });
