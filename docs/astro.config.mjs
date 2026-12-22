@@ -10,6 +10,7 @@ import {
 } from './src/preset/index.js';
 import { canonicalSlugsNoHome } from './src/lint/canonical-slugs-no-home.js';
 import { withTheme } from './src/preset/theme/with-theme.js';
+import { rehypeInlineCodeBreaks } from './src/preset/theme/inline-code-breaks.js';
 
 // The preset lives at docs/src/preset/. It's vendored from the
 // sdk-docs-preset reference repo; see docs/src/preset/README.md.
@@ -22,6 +23,10 @@ const presetRoot = fileURLToPath(new URL('./src/preset', import.meta.url));
 // `markdown.processor` lints `.md` pages, `mdx()` lints `.mdx` pages.
 // `canonicalSlugsNoHome` is the preset's `canonicalSlugs` for a site with no home page.
 const lint = [enforcePageShape, canonicalSlugsNoHome];
+
+// Keeps inline code chips whole and lets a wide table scroll. Like the lint, it
+// goes in both places.
+const rehypePlugins = [rehypeInlineCodeBreaks];
 
 // Run `astro build` from this folder (`npm run build` in docs/): the preset
 // and the lint read the pages from the working directory.
@@ -36,7 +41,7 @@ export default defineConfig({
     },
   },
   markdown: {
-    processor: unified({ remarkPlugins: lint }),
+    processor: unified({ remarkPlugins: lint, rehypePlugins }),
   },
   integrations: [
     starlight(
@@ -50,6 +55,6 @@ export default defineConfig({
       ),
     ),
     // After starlight(), so Starlight uses this mdx() instead of its own.
-    mdx({ optimize: true, gfm: true, remarkPlugins: lint }),
+    mdx({ optimize: true, gfm: true, remarkPlugins: lint, rehypePlugins }),
   ],
 });
