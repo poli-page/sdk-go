@@ -22,11 +22,9 @@ func run() error {
 	client := polipage.NewClient(option.WithAPIKey(os.Getenv("POLI_PAGE_API_KEY")))
 	// snippet:start
 	res, err := client.Documents.VerifyFile(ctx, "invoice.pdf")
-	// snippet:end
 	if err != nil {
 		return err
 	}
-	// snippet:start
 	for _, m := range res.Matches {
 		fmt.Println(m.DocumentID, m.CreatedAt, m.State) // State: available, deleted or expired
 	}
