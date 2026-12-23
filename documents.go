@@ -13,7 +13,7 @@ import (
 )
 
 // Documents is the stored-documents namespace exposed as client.Documents.
-// It hosts the four lifecycle methods defined in spec §6.
+// It hosts the four lifecycle methods defined in spec §7.
 type Documents struct {
 	client *Client
 }
@@ -23,7 +23,7 @@ type Documents struct {
 // parent client for transport; calling it after the URL's ~15-minute TTL
 // returns *Error{Code: ErrCodeDownloadFailed} — re-fetch via Get.
 //
-// Spec §6.1.
+// Spec §7.1.
 func (d *Documents) Get(ctx context.Context, id string, opts ...option.RequestOption) (*DocumentDescriptor, error) {
 	per, err := resolvePerCall(opts)
 	if err != nil {
@@ -53,7 +53,7 @@ func (d *Documents) Get(ctx context.Context, id string, opts ...option.RequestOp
 // and the page count via the X-Document-Page-Count response header.
 // Missing or unparseable headers are tolerated: PageCount defaults to 0.
 //
-// Spec §6.2.
+// Spec §7.3.
 func (d *Documents) Preview(ctx context.Context, id string, opts ...option.RequestOption) (*DocumentPreviewResult, error) {
 	per, err := resolvePerCall(opts)
 	if err != nil {
@@ -95,7 +95,7 @@ func readPreview(resp *http.Response) (html string, pageCount int, _ *Error) {
 // both are handled here so callers see a plain slice. With no option set
 // the body is {}.
 //
-// Spec §6.3.
+// Spec §7.4.
 func (d *Documents) Thumbnails(ctx context.Context, id string, options ThumbnailOptions, opts ...option.RequestOption) ([]Thumbnail, error) {
 	per, err := resolvePerCall(opts)
 	if err != nil {
@@ -219,7 +219,7 @@ func (d *Documents) VerifyFile(ctx context.Context, path string, opts ...option.
 // metadata is retained for audit. Deleting an already-deleted document
 // also succeeds: the API answers 204 either way.
 //
-// Spec §6.4.
+// Spec §7.5.
 func (d *Documents) Delete(ctx context.Context, id string, opts ...option.RequestOption) error {
 	per, err := resolvePerCall(opts)
 	if err != nil {

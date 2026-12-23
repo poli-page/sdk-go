@@ -34,8 +34,10 @@ CI also runs `contract_test.go` against the
 [Poli Page API contract](https://github.com/poli-page/api-contract), pinned by
 commit in `api-contract.pin`: every SDK case of `contract.json` runs
 against a local mock server, and every one must pass: there is no skip list.
-Without `POLI_CONTRACT` the test fails. To run it, download that version's
-`contract.json` and run `POLI_CONTRACT=<path to contract.json> go test ./...`.
+Without `POLI_CONTRACT` the test fails, and with it every `go test ./...`: the
+unit tests above, the integration command below and the pre-push hook of
+`scripts/install-hooks.sh`. Download that version's `contract.json` once and
+set `export POLI_CONTRACT=<absolute path to contract.json>` in your shell.
 
 ## Integration tests
 

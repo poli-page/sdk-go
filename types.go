@@ -93,7 +93,7 @@ type IdentityAuth struct {
 	// Projects holds the slugs of the projects the key is restricted to; nil
 	// when it reaches every project.
 	Projects []string `json:"projects"`
-	// ServiceAccount owns a service key; nil for a personal key.
+	// ServiceAccount owns a service key; nil for a standard key.
 	ServiceAccount *IdentityServiceAccount `json:"serviceAccount"`
 }
 
