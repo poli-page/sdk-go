@@ -28,7 +28,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprint(w, preview.HTML)
+	_, _ = fmt.Fprint(w, preview.HTML)
 	// snippet:end
 
 	return nil

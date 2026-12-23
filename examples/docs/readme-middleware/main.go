@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"time"
@@ -23,7 +24,7 @@ func (t *tracingTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	if err != nil {
 		return nil, err
 	}
-	log.Printf("%s %s → %d in %s", req.Method, req.URL.Path, resp.StatusCode, time.Since(start))
+	slog.Info("poli page call", "method", req.Method, "path", req.URL.Path, "status", resp.StatusCode, "duration", time.Since(start))
 	return resp, nil
 }
 

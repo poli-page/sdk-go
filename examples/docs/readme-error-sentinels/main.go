@@ -10,12 +10,6 @@ import (
 )
 
 // snippet:end
-import (
-	"context"
-	"os"
-
-	"github.com/poli-page/sdk-go/option"
-)
 
 func refreshCredentials() error { return nil }
 
@@ -28,9 +22,7 @@ func main() {
 }
 
 func run() error {
-	ctx := context.Background()
-	client := polipage.NewClient(option.WithAPIKey(os.Getenv("POLI_PAGE_API_KEY")))
-	in := polipage.RenderInput{Project: "billing", Template: "invoice", Data: map[string]any{}}
+	ctx, client, in := setup()
 
 	// snippet:start
 	pdf, err := client.Render.PDF(ctx, in)

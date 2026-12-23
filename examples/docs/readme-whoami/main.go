@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"log"
+	"log/slog"
 	"os"
 
 	polipage "github.com/poli-page/sdk-go"
@@ -24,7 +25,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	log.Printf("%s key of %s in %s", identity.Auth.KeyType, identity.Org.Name, identity.Auth.Environment)
+	slog.Info("API key", "type", identity.Auth.KeyType, "org", identity.Org.Name, "environment", identity.Auth.Environment)
 	// snippet:end
 
 	return nil

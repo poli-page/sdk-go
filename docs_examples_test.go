@@ -359,7 +359,7 @@ func buildExamples(t *testing.T, programs []string) string {
 	}
 	bin := filepath.Join(tmp, "bin") + string(filepath.Separator)
 	args := append([]string{"build", "-overlay", overlayFile, "-o", bin}, packages...)
-	if out, err := exec.Command("go", args...).CombinedOutput(); err != nil {
+	if out, err := exec.Command("go", args...).CombinedOutput(); err != nil { //nolint:gosec // G204: the go tool on this repo's own examples
 		t.Fatalf("go build: %v\n%s", err, out)
 	}
 	return bin
@@ -395,7 +395,8 @@ func TestExamplesRunAgainstTheContractMocks(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), contractCaseTimeout)
 			defer cancel()
-			cmd := exec.CommandContext(ctx, bin+name)
+			seen := len(mock.serverProblems())
+			cmd := exec.CommandContext(ctx, bin+name) //nolint:gosec // G204: a program this test has just built
 			cmd.Dir = dir
 			cmd.Env = append(os.Environ(),
 				"POLI_PAGE_API_KEY="+contractTestAPIKey,
@@ -403,7 +404,7 @@ func TestExamplesRunAgainstTheContractMocks(t *testing.T) {
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Errorf("%v\n%s", err, out)
 			}
-			for _, problem := range mock.serverProblems() {
+			for _, problem := range mock.serverProblems()[seen:] {
 				t.Error(problem)
 			}
 		})

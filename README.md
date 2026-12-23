@@ -236,7 +236,7 @@ preview, err := client.Render.Preview(ctx, in)
 if err != nil {
     return err
 }
-fmt.Fprint(w, preview.HTML)
+_, _ = fmt.Fprint(w, preview.HTML)
 ```
 
 ### Who the key is
@@ -249,7 +249,7 @@ identity, err := client.Auth.Whoami(ctx)
 if err != nil {
     return err
 }
-log.Printf("%s key of %s in %s", identity.Auth.KeyType, identity.Org.Name, identity.Auth.Environment)
+slog.Info("API key", "type", identity.Auth.KeyType, "org", identity.Org.Name, "environment", identity.Auth.Environment)
 ```
 
 ## Configuration
@@ -398,7 +398,7 @@ func (t *tracingTransport) RoundTrip(req *http.Request) (*http.Response, error) 
     if err != nil {
         return nil, err
     }
-    log.Printf("%s %s → %d in %s", req.Method, req.URL.Path, resp.StatusCode, time.Since(start))
+    slog.Info("poli page call", "method", req.Method, "path", req.URL.Path, "status", resp.StatusCode, "duration", time.Since(start))
     return resp, nil
 }
 
