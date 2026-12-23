@@ -41,6 +41,14 @@ A key is `pp_{env}_` followed by 32 lowercase hex characters, where `{env}` is t
 
 A render uses the project's copy published in the key's environment. Every key uses the same endpoint, `https://api.poli.page`.
 
+## Who the key is
+
+`client.Auth.Whoami(ctx)` returns the key's `Identity`: `Auth` (key type `standard` or `service`, environment, role, expiry and the projects it is restricted to, nil when it reaches every project), `Key` (never its secret) and `Org`. An unknown or revoked key gets `INVALID_API_KEY`, an expired one `API_KEY_EXPIRED`.
+
+```go
+identity, err := client.Auth.Whoami(ctx)
+```
+
 ## Example
 
 ```go

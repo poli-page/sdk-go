@@ -206,6 +206,7 @@ A render uses the project's copy published in the key's environment, and `Docume
 | `client.Render.PDF(ctx, in, opts...)`                 | `([]byte, error)`                    | Render a PDF, return bytes |
 | `client.Render.PDFStream(ctx, in, opts...)`           | `(io.ReadCloser, error)`             | Render and stream the response |
 | `client.Render.Document(ctx, in, opts...)`            | `(*DocumentDescriptor, error)`       | Render and return descriptor (skip auto-download) |
+| `client.Render.Preview(ctx, in, opts...)`             | `(*PreviewResult, error)`            | Paginated HTML of a render input, nothing stored |
 | `client.Documents.Get(ctx, id, opts...)`              | `(*DocumentDescriptor, error)`       | Retrieve a stored document |
 | `client.Documents.Preview(ctx, id, opts...)`          | `(*DocumentPreviewResult, error)`    | Stored document's paginated HTML |
 | `client.Documents.Thumbnails(ctx, id, options, opts...)` | `([]Thumbnail, error)`            | Page thumbnails (JPEG/WebP/PNG, base64) |
@@ -216,6 +217,31 @@ A render uses the project's copy published in the key's environment, and `Docume
 | `client.Documents.VerifyFile(ctx, path, opts...)`     | `(*VerifyResult, error)`             | Hash a file locally (streamed), then `Verify` |
 | `(*DocumentDescriptor).DownloadPDF(ctx)`              | `([]byte, error)`                    | Fetch bytes from the descriptor's presigned URL |
 | `polipage.RenderToFile(ctx, client, in, path)`        | `error`                              | Render and stream to disk |
+| `client.Auth.Whoami(ctx, opts...)`                    | `(*Identity, error)`                 | Who the API key is: its organization and environment |
+
+### Preview
+
+`Render.Preview` takes the same `RenderInput` as a render and returns the published template's paginated HTML (`HTML`) and its page count (`PageCount`), for a live preview while a user types. Nothing is stored and nothing is billed; a `sandbox` key's preview is watermarked like its renders, and `Metadata` is ignored by the API. Previews have their own rate limit (300 requests a minute per key), so they do not spend the render budget.
+
+```go
+preview, err := client.Render.Preview(ctx, in)
+if err != nil {
+    return err
+}
+fmt.Fprint(w, preview.HTML)
+```
+
+### Who the key is
+
+`Auth.Whoami` returns an `Identity`: `Auth` (key type `standard` or `service`, environment, role, expiry, the projects it is restricted to), `Key` (never its secret) and `Org`. `Auth.Projects` is nil when the key reaches every project.
+
+```go
+identity, err := client.Auth.Whoami(ctx)
+if err != nil {
+    return err
+}
+log.Printf("%s key of %s in %s", identity.Auth.KeyType, identity.Org.Name, identity.Auth.Environment)
+```
 
 ## Configuration
 
@@ -386,7 +412,7 @@ _, err := client.Render.PDF(ctx, in, option.WithIdempotencyKey("inv-INV-001"))
 
 ## Type system
 
-- `RenderInput` is a struct and the only input of `Render.PDF`, `PDFStream`, `Document` and `RenderToFile`. `Project`, `Template` and `Data` are required; `Format`, `Orientation`, `Locale` and `Metadata` are optional and left out of the request when unset. Pass a non-nil `Data` (an empty `map[string]any{}` is sent as `{}`).
+- `RenderInput` is a struct and the only input of `Render.PDF`, `PDFStream`, `Document`, `Preview` and `RenderToFile`. `Project`, `Template` and `Data` are required; `Format`, `Orientation`, `Locale` and `Metadata` are optional and left out of the request when unset. Pass a non-nil `Data` (an empty `map[string]any{}` is sent as `{}`).
 - `PageFormat`, `Orientation` and `ThumbnailFormat` are string types with named constants (`PageFormatA4`, `OrientationLandscape`, `ThumbnailFormatWebP`, …).
 - Nullable wire fields of `DocumentDescriptor` (`ProjectID`, `TemplateSlug`, `Orientation`, `Locale`, …) are `*string` to distinguish JSON `null` from empty strings. `Environment` is a plain `string`: any environment name the API returns.
 

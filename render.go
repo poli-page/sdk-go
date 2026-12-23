@@ -16,7 +16,7 @@ import (
 )
 
 // Render is the render namespace exposed as client.Render: PDF,
-// PDFStream and Document, the spec §5 surface.
+// PDFStream, Document and Preview, the spec §6 surface.
 type Render struct {
 	client *Client
 }
@@ -31,13 +31,7 @@ type Render struct {
 // [option.WithIdempotencyKey] when the caller has a natural identifier
 // (e.g. an invoice number) and wants to override the auto-generated UUID4.
 func (r *Render) Document(ctx context.Context, in RenderInput, opts ...option.RequestOption) (*DocumentDescriptor, error) {
-	if in.Project == "" {
-		return nil, &Error{Code: ErrCodeProjectRequiredForDocument, Message: "project is required"}
-	}
-	if err := validateMetadata(in.Metadata); err != nil {
-		return nil, err
-	}
-	per, err := resolvePerCall(opts)
+	per, err := resolveRender(in, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -57,6 +51,35 @@ func (r *Render) Document(ctx context.Context, in RenderInput, opts ...option.Re
 	}
 	doc.client = r.client
 	return &doc, nil
+}
+
+// Preview returns the paginated HTML of the project's published template for
+// this input, with its page count, for a live preview while a user types.
+// Nothing is stored and nothing is billed: no document, no quota. A sandbox
+// key's preview is watermarked like its renders, and the API ignores
+// Metadata.
+//
+// Errors and retries are a render's, without the two quota codes; a preview
+// HTML over the API's response limit is *Error{Code: ErrCodeDocumentTooLarge}.
+//
+// Spec §6.4.
+func (r *Render) Preview(ctx context.Context, in RenderInput, opts ...option.RequestOption) (*PreviewResult, error) {
+	per, err := resolveRender(in, opts)
+	if err != nil {
+		return nil, err
+	}
+
+	resp, err := r.client.post(ctx, constants.PathPreview, in, per)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	html, pageCount, rerr := readPreview(resp)
+	if rerr != nil {
+		return nil, rerr
+	}
+	return &PreviewResult{HTML: html, PageCount: pageCount}, nil
 }
 
 // PDF renders a PDF and returns the raw bytes. Two HTTP calls under the
@@ -281,6 +304,18 @@ func downloadFailure(parent, ctx context.Context, err error) *Error {
 		return &Error{Code: ErrCodeAborted, Message: "Request was aborted", Cause: cause}
 	}
 	return &Error{Code: ErrCodeDownloadFailed, Message: downloadNetworkMessage, Cause: err}
+}
+
+// resolveRender is what every render call does before its request: the
+// project check, the metadata check, then the per-call options.
+func resolveRender(in RenderInput, opts []option.RequestOption) (clientconfig.Config, error) {
+	if in.Project == "" {
+		return clientconfig.Config{}, &Error{Code: ErrCodeProjectRequiredForDocument, Message: "project is required"}
+	}
+	if err := validateMetadata(in.Metadata); err != nil {
+		return clientconfig.Config{}, err
+	}
+	return resolvePerCall(opts)
 }
 
 // resolvePerCall folds the variadic per-call options into a Config and

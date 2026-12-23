@@ -1,7 +1,7 @@
 // Package polipage is the official Go SDK for [Poli Page].
 //
-// Construct a client with [NewClient], then call methods on the [Render]
-// or Documents namespaces. The client is safe for concurrent use — share
+// Construct a client with [NewClient], then call methods on the [Render],
+// [Documents] or [Auth] namespaces. The client is safe for concurrent use — share
 // one instance per process so the underlying *http.Client pools
 // connections automatically.
 //
@@ -60,6 +60,9 @@ type Client struct {
 	// Documents is the stored-documents namespace. See [Documents] for
 	// available methods.
 	Documents *Documents
+
+	// Auth says who the API key is. See [Auth] for available methods.
+	Auth *Auth
 }
 
 // NewClient constructs a Poli Page SDK client. Options are applied in order;
@@ -93,6 +96,7 @@ func NewClient(opts ...option.RequestOption) *Client {
 	c := &Client{cfg: cfg, initErr: initErr}
 	c.Render = &Render{client: c}
 	c.Documents = &Documents{client: c}
+	c.Auth = &Auth{client: c}
 	return c
 }
 

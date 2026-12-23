@@ -32,6 +32,12 @@ const (
 // PathRender is the POST path that renders and stores a document.
 const PathRender = "/v1/render"
 
+// PathPreview is the POST path that previews a render input as HTML.
+const PathPreview = "/v1/preview"
+
+// PathMe is the GET path that says who the API key is.
+const PathMe = "/v1/me"
+
 // PathDocument returns the GET / DELETE path for a single stored document.
 func PathDocument(id string) string {
 	return "/v1/documents/" + url.PathEscape(id)

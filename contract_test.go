@@ -8,11 +8,13 @@ package polipage_test
 // recorded requests, the OnRequest / OnRetry events and the normalized result with the case's
 // `expect`. Timing is checked as lower bounds, measured on the server.
 //
-// tests/contract-skip.json maps the case ids allowed to fail to the reason. A listed case that
-// passes, or a listed id the contract does not have, fails the run.
+// Every case must pass: the run fails unless the ids that passed are all the contract's sdk ids
+// (without the cancellation cases, if policy.cancellationSdks did not list this SDK). There is no
+// skip list.
 //
 // Locally: `POLI_CONTRACT=/path/to/contract.json go test -run TestContract .`. Without it the
-// test is skipped, except when CI is set, where a missing contract is an error.
+// test fails. A `-run` or `-skip` filter with a "/" runs a part of the cases, so the
+// all-passed check is not made then.
 
 import (
 	"bytes"
@@ -22,6 +24,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"math"
@@ -43,16 +46,13 @@ import (
 
 // contractFormatVersion is the contract.json layout this file reads (README of
 // poli-page/api-contract).
-const contractFormatVersion = 2
+const contractFormatVersion = 3
 
 // contractSDKName is this SDK's name in policy.cancellationSdks.
 const contractSDKName = "go"
 
 // contractTestAPIKey is the client's key when a case sets no apiKey.
 const contractTestAPIKey = "pp_sandbox_00000000000000000000000000000000"
-
-// contractSkipFile lists the case ids allowed to fail, with the reason.
-const contractSkipFile = "tests/contract-skip.json"
 
 // contractCaseTimeout bounds one case; the slowest (a 2 s Retry-After date) takes about 2 s.
 const contractCaseTimeout = 30 * time.Second
@@ -66,6 +66,7 @@ var contractNormalizations = []string{
 	"N-DELETE-NULL",
 	"N-THUMBS-ARRAY",
 	"N-PREVIEW",
+	"N-IDENTITY",
 	"N-DESCRIPTOR",
 	"N-PROOF",
 	"N-VERIFY",
@@ -77,7 +78,7 @@ var contractNormalizations = []string{
 var descriptorFields = []string{
 	"documentId", "organizationId", "projectId", "projectSlug", "templateId", "templateSlug",
 	"environment", "apiKeyId", "format", "orientation", "locale", "pageCount", "sizeBytes", "sha256",
-	"createdAt", "metadata", "presignedPdfUrl", "expiresAt",
+	"createdAt", "metadata", "presignedPdfUrl", "expiresAt", "deleteAfter", "storage",
 }
 
 var (
@@ -87,7 +88,7 @@ var (
 )
 
 // ---------------------------------------------------------------------------
-// Contract format 1
+// Contract format 3
 // ---------------------------------------------------------------------------
 
 type contractFile struct {
@@ -98,14 +99,13 @@ type contractFile struct {
 
 type contractPolicy struct {
 	CancellationSdks []string `json:"cancellationSdks"`
-	Normalizations   []struct {
-		ID string `json:"id"`
-	} `json:"normalizations"`
+	Normalizations   []string `json:"normalizations"`
 }
 
 type caseHeader struct {
-	Kind string `json:"kind"`
-	ID   string `json:"id"`
+	Kind     string `json:"kind"`
+	ID       string `json:"id"`
+	Requires string `json:"requires"`
 }
 
 type sdkCase struct {
@@ -170,7 +170,9 @@ func loadContract(path string) (*contractFile, error) {
 }
 
 // decodeSdkCase decodes one case strictly: a field this file does not know fails the case
-// instead of being ignored.
+// instead of being ignored. The known requirements are "cancellation" (policy.cancellationSdks
+// says who runs it) and "localProjectCheck" (the SDKs that reject an empty project before any
+// request, this one among them).
 func decodeSdkCase(raw json.RawMessage) (*sdkCase, error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
@@ -178,7 +180,9 @@ func decodeSdkCase(raw json.RawMessage) (*sdkCase, error) {
 	if err := dec.Decode(&c); err != nil {
 		return nil, err
 	}
-	if c.Requires != "" && c.Requires != "cancellation" {
+	switch c.Requires {
+	case "", "cancellation", "localProjectCheck":
+	default:
 		return nil, fmt.Errorf("unknown case requirement %q", c.Requires)
 	}
 	for i, step := range c.Responses {
@@ -209,26 +213,6 @@ func decodeSdkCase(raw json.RawMessage) (*sdkCase, error) {
 		}
 	}
 	return &c, nil
-}
-
-func loadSkipList() (map[string]string, error) {
-	raw, err := os.ReadFile(contractSkipFile)
-	if err != nil {
-		return nil, err
-	}
-	var entries map[string]any
-	if err := json.Unmarshal(raw, &entries); err != nil || entries == nil {
-		return nil, fmt.Errorf("%s must be an object of case id to reason", contractSkipFile)
-	}
-	skip := make(map[string]string, len(entries))
-	for id, reason := range entries {
-		text, ok := reason.(string)
-		if !ok || strings.TrimSpace(text) == "" {
-			return nil, fmt.Errorf("%s: %q needs a reason", contractSkipFile, id)
-		}
-		skip[id] = text
-	}
-	return skip, nil
 }
 
 // ---------------------------------------------------------------------------
@@ -454,7 +438,7 @@ func argCount(args []json.RawMessage, minArgs, maxArgs int) error {
 // invoke calls method with args. callErr is the SDK's error; setupErr a case the test cannot run.
 func invoke(ctx context.Context, client *polipage.Client, method string, args []json.RawMessage) (value any, callErr, setupErr error) {
 	switch method {
-	case "render.pdf", "render.pdfStream", "render.document":
+	case "render.pdf", "render.pdfStream", "render.document", "render.preview":
 		if err := argCount(args, 1, 1); err != nil {
 			return nil, nil, err
 		}
@@ -480,6 +464,12 @@ func invoke(ctx context.Context, client *polipage.Client, method string, args []
 				return nil, err, nil
 			}
 			return normalizeBytes(pdf), nil, nil
+		case "render.preview":
+			preview, err := client.Render.Preview(ctx, in)
+			if err != nil {
+				return nil, err, nil
+			}
+			return normalizePreview(preview.HTML, preview.PageCount), nil, nil
 		default:
 			doc, err := client.Render.Document(ctx, in)
 			if err != nil {
@@ -539,8 +529,7 @@ func invoke(ctx context.Context, client *polipage.Client, method string, args []
 			if err != nil {
 				return nil, err, nil
 			}
-			// N-PREVIEW
-			return map[string]any{"html": preview.HTML, "pageCount": float64(preview.PageCount)}, nil, nil
+			return normalizePreview(preview.HTML, preview.PageCount), nil, nil
 		default:
 			if err := client.Documents.Delete(ctx, id); err != nil {
 				return nil, err, nil
@@ -568,6 +557,17 @@ func invoke(ctx context.Context, client *polipage.Client, method string, args []
 		// N-THUMBS-ARRAY: the SDK already returns the unwrapped slice.
 		v, err := jsonValue(thumbs)
 		return v, nil, err
+	case "auth.whoami":
+		if err := argCount(args, 0, 0); err != nil {
+			return nil, nil, err
+		}
+		identity, err := client.Auth.Whoami(ctx)
+		if err != nil {
+			return nil, err, nil
+		}
+		// N-IDENTITY: the typed result keeps the fields of §7.9 only.
+		v, err := jsonValue(identity)
+		return v, nil, err
 	default:
 		return nil, nil, fmt.Errorf("unknown SDK method in the contract: %s", method)
 	}
@@ -592,6 +592,11 @@ func normalizeBytes(data []byte) any {
 	return map[string]any{"sha256": hex.EncodeToString(sum[:]), "length": float64(len(data))}
 }
 
+// normalizePreview is N-PREVIEW.
+func normalizePreview(html string, pageCount int) any {
+	return map[string]any{"html": html, "pageCount": float64(pageCount)}
+}
+
 // normalizeDescriptor is N-DESCRIPTOR.
 func normalizeDescriptor(doc *polipage.DocumentDescriptor) (any, error) {
 	v, err := jsonValue(doc)
@@ -606,6 +611,13 @@ func normalizeDescriptor(doc *polipage.DocumentDescriptor) (any, error) {
 	for _, name := range descriptorFields {
 		if value, ok := fields[name]; ok {
 			out[name] = value
+		}
+	}
+	// A storage the API did not send (empty here) is left out, and a null deleteAfter with it.
+	if out["storage"] == "" {
+		delete(out, "storage")
+		if out["deleteAfter"] == nil {
+			delete(out, "deleteAfter")
 		}
 	}
 	return out, nil
@@ -903,23 +915,16 @@ func runCase(c *sdkCase) []string {
 func TestContract(t *testing.T) {
 	path := os.Getenv("POLI_CONTRACT")
 	if path == "" {
-		if os.Getenv("CI") != "" {
-			t.Fatal(`POLI_CONTRACT is not set: in CI the "API contract" step must provide contract.json (poli-page/api-contract action, output "path")`)
-		}
-		t.Skip("API contract tests skipped: set POLI_CONTRACT to a contract.json path")
+		t.Fatal(`POLI_CONTRACT is not set: give it the path of the contract.json pinned in api-contract.pin (in CI, the output "path" of the poli-page/api-contract action)`)
 	}
 	contract, err := loadContract(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	skip, err := loadSkipList()
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	var cases []*sdkCase
 	var caseErrors []string
-	ids := map[string]bool{}
+	var sdkHeads []caseHeader
 	for i, raw := range contract.Cases {
 		var head caseHeader
 		if err := json.Unmarshal(raw, &head); err != nil {
@@ -927,7 +932,7 @@ func TestContract(t *testing.T) {
 		}
 		switch head.Kind {
 		case "sdk":
-			ids[head.ID] = true
+			sdkHeads = append(sdkHeads, head)
 			c, err := decodeSdkCase(raw)
 			if err != nil {
 				caseErrors = append(caseErrors, fmt.Sprintf("%s: %v", head.ID, err))
@@ -940,28 +945,34 @@ func TestContract(t *testing.T) {
 			t.Errorf("cases[%d] (%s) has kind %q: this test knows only \"sdk\" and \"impl\"", i, head.ID, head.Kind)
 		}
 	}
-	if len(ids) == 0 {
+	if len(sdkHeads) == 0 {
 		t.Fatal(`the contract has no "sdk" case`)
 	}
 	for _, msg := range caseErrors {
 		t.Errorf("cannot read case %s", msg)
 	}
 
-	allowed := map[string]bool{}
-	for _, n := range contract.Policy.Normalizations {
-		allowed[n.ID] = true
-	}
 	for _, id := range contractNormalizations {
-		if !allowed[id] {
+		if !slices.Contains(contract.Policy.Normalizations, id) {
 			t.Errorf("normalization %s is applied here but no longer listed by the contract", id)
 		}
 	}
-	for id := range skip {
-		if !ids[id] {
-			t.Errorf("%s lists %q, which the contract does not have: remove it from %s", contractSkipFile, id, contractSkipFile)
-		}
-	}
 	runsCancellation := slices.Contains(contract.Policy.CancellationSdks, contractSDKName)
+
+	var mu sync.Mutex
+	passed := map[string]bool{}
+	// Cleanup runs once every parallel case has returned.
+	t.Cleanup(func() {
+		if filtersSubtests("test.run") || filtersSubtests("test.skip") {
+			t.Log("a -run or -skip filter is set: not checking that every case passed")
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if missing := unpassedCases(sdkHeads, passed, runsCancellation); len(missing) > 0 {
+			t.Errorf("%d contract cases did not pass: %s", len(missing), strings.Join(missing, ", "))
+		}
+	})
 
 	for _, c := range cases {
 		t.Run(c.ID, func(t *testing.T) {
@@ -969,15 +980,57 @@ func TestContract(t *testing.T) {
 			if c.Requires == "cancellation" && !runsCancellation {
 				t.Skipf("policy.cancellationSdks does not list %q", contractSDKName)
 			}
-			problems := runCase(c)
-			reason, listed := skip[c.ID]
-			switch {
-			case !listed && len(problems) > 0:
+			if problems := runCase(c); len(problems) > 0 {
 				t.Errorf("%s\n%s", c.Title, strings.Join(problems, "\n"))
-			case listed && len(problems) == 0:
-				t.Errorf("%s passes now: remove it from %s", c.ID, contractSkipFile)
-			case listed:
-				t.Skipf("expected to fail (%s): %s", reason, strings.Join(problems, "\n"))
+				return
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			passed[c.ID] = true
+		})
+	}
+}
+
+// filtersSubtests reports whether the go test flag name selects subtests: only a pattern with a
+// "/" can leave some cases of TestContract out.
+func filtersSubtests(name string) bool {
+	return strings.Contains(flag.Lookup(name).Value.String(), "/")
+}
+
+// unpassedCases returns the ids of the sdk cases that had to pass and did not. A case this file
+// could not read or run is one of them; only the cancellation cases of an SDK without
+// cancellation are not asked for.
+func unpassedCases(heads []caseHeader, passed map[string]bool, runsCancellation bool) []string {
+	var missing []string
+	for _, head := range heads {
+		if head.Requires == "cancellation" && !runsCancellation {
+			continue
+		}
+		if !passed[head.ID] {
+			missing = append(missing, head.ID)
+		}
+	}
+	return missing
+}
+
+func TestContractUnpassedCases(t *testing.T) {
+	t.Parallel()
+	heads := []caseHeader{{ID: "a"}, {ID: "stop", Requires: "cancellation"}, {ID: "local", Requires: "localProjectCheck"}}
+	for name, tc := range map[string]struct {
+		passed           map[string]bool
+		runsCancellation bool
+		want             []string
+	}{
+		"all passed":                    {map[string]bool{"a": true, "stop": true, "local": true}, true, nil},
+		"one not passed":                {map[string]bool{"a": true, "local": true}, true, []string{"stop"}},
+		"cancellation not asked for":    {map[string]bool{"a": true, "local": true}, false, nil},
+		"local project check is for go": {map[string]bool{"a": true, "stop": true}, true, []string{"local"}},
+		"nothing ran":                   {nil, false, []string{"a", "local"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if got := unpassedCases(heads, tc.passed, tc.runsCancellation); !slices.Equal(got, tc.want) {
+				t.Errorf("unpassedCases = %v, want %v", got, tc.want)
 			}
 		})
 	}
