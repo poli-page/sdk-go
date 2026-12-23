@@ -1,0 +1,27 @@
+{
+	"sdk": "go",
+	"files": [
+		"auth.go",
+		"documents.go",
+		"error.go",
+		"error_codes.go",
+		"fs.go",
+		"hooks.go",
+		"polipage.go",
+		"render.go",
+		"types.go"
+	],
+	"types": {
+		"render": ["Render"],
+		"documents": ["Documents"],
+		"auth": ["Auth"]
+	},
+	"codes": ["error_codes.go"],
+	"params": {
+		"Context": "signal",
+		"RenderOption": "idempotencyKey",
+		"RequestOption": "timeout",
+		"ThumbnailOptions": "thumbnails"
+	},
+	"localParams": ["timeout", "signal", "idempotencyKey"]
+}
