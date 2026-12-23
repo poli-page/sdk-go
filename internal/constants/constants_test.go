@@ -52,6 +52,16 @@ func TestPathRender_constants(t *testing.T) {
 	}
 }
 
+func TestPathPreviewAndMe_constants(t *testing.T) {
+	t.Parallel()
+	if PathPreview != "/v1/preview" {
+		t.Errorf("PathPreview = %q, want /v1/preview", PathPreview)
+	}
+	if PathMe != "/v1/me" {
+		t.Errorf("PathMe = %q, want /v1/me", PathMe)
+	}
+}
+
 func TestHeader_namesAreCanonical(t *testing.T) {
 	t.Parallel()
 	pairs := map[string]string{

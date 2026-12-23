@@ -107,7 +107,7 @@ this release removes them from the SDK with no deprecation window.
 | --- | --- |
 | `polipage.ProjectModeInput{…, Version: polipage.Opt("1.0.0")}` | `polipage.RenderInput{…}`: publish the project to the key's environment instead of pinning a version |
 | `polipage.Opt` | removed (its only use was `Version`) |
-| `client.Render.Preview(ctx, polipage.InlineModeInput{…})`, `PreviewResult` | removed: try templates and raw HTML in the playground, https://play.poli.page. `client.Documents.Preview(ctx, id)` stays |
+| `client.Render.Preview(ctx, polipage.InlineModeInput{…})`, `PreviewResult` | removed: try templates and raw HTML in the playground, https://play.poli.page. `client.Documents.Preview(ctx, id)` stays. A later release adds a new `client.Render.Preview(ctx, polipage.RenderInput{…})` |
 | `RenderInput` (sealed interface) | `RenderInput` is now the struct formerly named `ProjectModeInput` |
 | `DocumentDescriptor.Version` | removed |
 | `DocumentDescriptor.Environment` of type `polipage.Environment`, `EnvironmentSandbox`, `EnvironmentLive` | a plain `string` with any environment name: compare with `"sandbox"`, `"live"`, … |

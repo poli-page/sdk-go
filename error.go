@@ -211,7 +211,7 @@ const (
 	ErrCodeDownloadFailed = "DOWNLOAD_FAILED"
 	// ErrCodeInvalidResponse marks a 2xx API answer whose body is not JSON,
 	// from a method that expects JSON (the render call, Documents.Get,
-	// Documents.Thumbnails, Documents.Proof, Documents.Verify). StatusCode is the
+	// Documents.Thumbnails, Documents.Proof, Documents.Verify, Auth.Whoami). StatusCode is the
 	// real 2xx; the JSON syntax
 	// error is wrapped in Cause. Usually a proxy or captive portal between
 	// the SDK and the API. Never retried.

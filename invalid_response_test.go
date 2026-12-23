@@ -85,6 +85,10 @@ func TestInvalidResponse_eachJSONMethod(t *testing.T) {
 			_, err := c.Documents.Thumbnails(context.Background(), "doc_1", polipage.ThumbnailOptions{})
 			return err
 		},
+		"Auth.Whoami": func(c *polipage.Client) error {
+			_, err := c.Auth.Whoami(context.Background())
+			return err
+		},
 	}
 	for name, call := range calls {
 		t.Run(name, func(t *testing.T) {
@@ -136,6 +140,9 @@ func TestInvalidResponse_previewAndDeleteExpectNoJSON(t *testing.T) {
 	client := newTestClient(t, server)
 	if _, err := client.Documents.Preview(context.Background(), "doc_1"); err != nil {
 		t.Errorf("Preview err = %v, want nil: its body is HTML", err)
+	}
+	if _, err := client.Render.Preview(context.Background(), minimalInput()); err != nil {
+		t.Errorf("Render.Preview err = %v, want nil: its body is HTML", err)
 	}
 	if err := client.Documents.Delete(context.Background(), "doc_1"); err != nil {
 		t.Errorf("Delete err = %v, want nil: its body is ignored", err)

@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `Render.Preview(ctx, in)` returns the paginated HTML and page count of a
+  render input (`PreviewResult`), on `POST /v1/preview`. Nothing is stored or
+  billed.
+- `Auth.Whoami(ctx)` says who the API key is, in which organization and
+  environment (`Identity`, `IdentityAuth`, `IdentityKey`, `IdentityOrg`,
+  `IdentityServiceAccount`), on `GET /v1/me`.
 - `DocumentDescriptor.DeleteAfter` (`*string`, ISO 8601): when the API deletes
   the document, nil when it is kept until deleted or the API predates 0.26.
 - `DocumentDescriptor.Storage` (`string`): `"ephemeral"`, `"permanent"`, or
@@ -19,12 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - CI, the integration tests and the Release workflow run the API contract
-  v0.26.0-dev.1 (pinned in `api-contract.pin`). The `/v1/preview`, `/v1/me`
-  and `/v1/projects/:project/uploads` routes and the publish upload error
-  codes (`PROJECT_TOO_LARGE`, `UPLOAD_NOT_FOUND`, `UPLOAD_CHECKSUM_MISMATCH`,
-  `UPLOAD_FILE_MISSING`), new in v0.25.0, are not exposed by this SDK; the
-  `render.preview` and `auth.whoami` contract cases are listed in
-  `tests/contract-skip.json`.
+  v0.29.0-dev.2 (pinned in `api-contract.pin`, contract format 3). Every case
+  must pass: `tests/contract-skip.json` is gone, and the contract test fails,
+  instead of skipping, when `POLI_CONTRACT` is not set. The publish upload
+  routes and error codes of the API are not exposed by this SDK.
 
 ## [0.19.0] - 2026-12-05
 

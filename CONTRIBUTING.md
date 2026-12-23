@@ -18,7 +18,7 @@ source.
 ```bash
 go vet ./...
 gofmt -l .                           # must be empty
-go test -race ./...                  # unit tests
+go test -race ./...                  # unit tests (needs POLI_CONTRACT, see below)
 golangci-lint run ./...              # static analysis
 ```
 
@@ -33,11 +33,9 @@ go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2
 CI also runs `contract_test.go` against the
 [Poli Page API contract](https://github.com/poli-page/api-contract), pinned by
 commit in `api-contract.pin`: every SDK case of `contract.json` runs
-against a local mock server. Without `POLI_CONTRACT` the test is skipped
-locally (and fails when `CI` is set). To run it, download that version's
+against a local mock server, and every one must pass: there is no skip list.
+Without `POLI_CONTRACT` the test fails. To run it, download that version's
 `contract.json` and run `POLI_CONTRACT=<path to contract.json> go test ./...`.
-Case ids allowed to fail are listed, with the reason, in
-`tests/contract-skip.json`.
 
 ## Integration tests
 

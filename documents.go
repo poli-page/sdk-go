@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
+	"net/http"
 	"strconv"
 
 	"github.com/poli-page/sdk-go/internal/constants"
@@ -64,17 +65,25 @@ func (d *Documents) Preview(ctx context.Context, id string, opts ...option.Reque
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	html, err := io.ReadAll(resp.Body)
+	html, pageCount, rerr := readPreview(resp)
+	if rerr != nil {
+		return nil, rerr
+	}
+	return &DocumentPreviewResult{HTML: html, PageCount: pageCount}, nil
+}
+
+// readPreview reads a preview answer, for [Documents.Preview] and
+// [Render.Preview]: the body is the HTML and the page count comes from the
+// X-Document-Page-Count header, 0 when it is missing or unparseable.
+func readPreview(resp *http.Response) (html string, pageCount int, _ *Error) {
+	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, bodyReadError(resp.StatusCode, "failed to read response body: ", err)
+		return "", 0, bodyReadError(resp.StatusCode, "failed to read response body: ", err)
 	}
-	pageCount := 0
-	if raw := resp.Header.Get(constants.HeaderDocumentPageCount); raw != "" {
-		if n, err := strconv.Atoi(raw); err == nil {
-			pageCount = n
-		}
+	if n, err := strconv.Atoi(resp.Header.Get(constants.HeaderDocumentPageCount)); err == nil {
+		pageCount = n
 	}
-	return &DocumentPreviewResult{HTML: string(html), PageCount: pageCount}, nil
+	return string(body), pageCount, nil
 }
 
 // Thumbnails generates page thumbnails for a stored document. Every

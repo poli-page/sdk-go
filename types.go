@@ -61,6 +61,68 @@ type RenderInput struct {
 // re-export here can both spell the type identically.
 type RetryEvent = clientconfig.RetryEvent
 
+// PreviewResult is the result of [Render.Preview]: the paginated HTML of a
+// render input and its page count.
+type PreviewResult struct {
+	HTML      string
+	PageCount int
+}
+
+// Identity is the result of [Auth.Whoami]: who the client's API key is, and
+// in which organization and environment. String values are returned as the
+// API sent them. The timestamps are ISO 8601.
+type Identity struct {
+	Auth IdentityAuth `json:"auth"`
+	Key  IdentityKey  `json:"key"`
+	Org  IdentityOrg  `json:"org"`
+}
+
+// IdentityAuth is how the key authenticates and what it may reach.
+type IdentityAuth struct {
+	// Mode is "api-key".
+	Mode string `json:"mode"`
+	// KeyType is "standard" or "service".
+	KeyType string `json:"keyType"`
+	// Environment is the name of the key's environment.
+	Environment string `json:"environment"`
+	// Role is the service account's role for a service key; nil for a
+	// standard key.
+	Role *string `json:"role"`
+	// ExpiresAt is when the key expires; nil when it never does.
+	ExpiresAt *string `json:"expiresAt"`
+	// Projects holds the slugs of the projects the key is restricted to; nil
+	// when it reaches every project.
+	Projects []string `json:"projects"`
+	// ServiceAccount owns a service key; nil for a personal key.
+	ServiceAccount *IdentityServiceAccount `json:"serviceAccount"`
+}
+
+// IdentityServiceAccount is the service account owning a service key.
+type IdentityServiceAccount struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// IdentityKey describes the API key itself, never its secret.
+type IdentityKey struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Prefix    string `json:"prefix"`
+	Preview   string `json:"preview"`
+	CreatedAt string `json:"createdAt"`
+	// LastUsedAt is nil before the key's first use.
+	LastUsedAt *string `json:"lastUsedAt"`
+}
+
+// IdentityOrg is the key's organization.
+type IdentityOrg struct {
+	ID              string `json:"id"`
+	Slug            string `json:"slug"`
+	Name            string `json:"name"`
+	Tier            string `json:"tier"`
+	LifecycleStatus string `json:"lifecycleStatus"`
+}
+
 // DocumentPreviewResult is the result of [Documents.Preview] — the
 // paginated HTML for an already-stored document and the page count the
 // engine emitted at render time.

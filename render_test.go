@@ -627,6 +627,64 @@ func TestRender_Document_metadataNestedValueRejected(t *testing.T) {
 	}
 }
 
+func TestRender_Preview_postsTheInputAndReadsHTMLAndPageCount(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/preview" {
+			t.Errorf("request = %s %s, want POST /v1/preview", r.Method, r.URL.Path)
+		}
+		if got := r.Header.Get("Idempotency-Key"); got != "preview-1" {
+			t.Errorf("Idempotency-Key = %q, want the per-call preview-1", got)
+		}
+		body, _ := io.ReadAll(r.Body)
+		if want := `{"project":"x","template":"y","data":{}}`; string(body) != want {
+			t.Errorf("body = %s, want %s", body, want)
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("X-Document-Page-Count", "2")
+		_, _ = io.WriteString(w, "<html>preview</html>")
+	}))
+	defer server.Close()
+
+	got, err := newTestClient(t, server).Render.Preview(context.Background(), minimalInput(), option.WithIdempotencyKey("preview-1"))
+	if err != nil {
+		t.Fatalf("Preview err = %v", err)
+	}
+	if want := (polipage.PreviewResult{HTML: "<html>preview</html>", PageCount: 2}); *got != want {
+		t.Errorf("Preview = %+v, want %+v", *got, want)
+	}
+}
+
+func TestRender_Preview_rejectsBadInputBeforeAnyRequest(t *testing.T) {
+	t.Parallel()
+	nested := minimalInput()
+	nested.Metadata = polipage.RenderMetadata{"nested": map[string]any{}}
+	noProject := minimalInput()
+	noProject.Project = ""
+
+	for name, tc := range map[string]struct {
+		input polipage.RenderInput
+		code  string
+	}{
+		"empty project":   {noProject, polipage.ErrCodeProjectRequiredForDocument},
+		"nested metadata": {nested, polipage.ErrCodeInvalidOptions},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+				t.Error("server received a request")
+			}))
+			defer server.Close()
+
+			_, err := newTestClient(t, server).Render.Preview(context.Background(), tc.input)
+			var pErr *polipage.Error
+			if !errors.As(err, &pErr) || pErr.Code != tc.code {
+				t.Errorf("err = %v, want *Error with Code=%s", err, tc.code)
+			}
+		})
+	}
+}
+
 func TestRender_PDF_twoHopReturnsBytes(t *testing.T) {
 	t.Parallel()
 	pdf := []byte("%PDF-1.4\nthe content\n%%EOF")

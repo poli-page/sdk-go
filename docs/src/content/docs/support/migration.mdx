@@ -25,7 +25,7 @@ The full list is in [`CHANGELOG.md`](https://github.com/poli-page/sdk-go/blob/ma
 An API key now names its environment (`pp_{env}_…`), and a render uses the project's copy published in that environment. Template versions, the template preview and inline-HTML rendering are gone from the API, so they are gone from the SDK, with no deprecation window.
 
 - Rename `polipage.ProjectModeInput` to `polipage.RenderInput`, and drop its `Version` field. `polipage.Opt` is gone with it. Publish the project to the key's environment instead of pinning a version.
-- `Render.Preview`, `InlineModeInput` and `PreviewResult` are removed. Try a template or raw HTML in the playground at [play.poli.page](https://play.poli.page). `Documents.Preview` (the stored HTML of a rendered document) stays.
+- `Render.Preview`, `InlineModeInput` and `PreviewResult` are removed. Try a template or raw HTML in the playground at [play.poli.page](https://play.poli.page). `Documents.Preview` (the stored HTML of a rendered document) stays. A later release adds a new `Render.Preview`, which takes a `RenderInput`.
 - `DocumentDescriptor.Version` is removed. `DocumentDescriptor.Environment` is a plain `string`, and the `Environment` type and its `EnvironmentSandbox`/`EnvironmentLive` constants are removed: compare with `"sandbox"`, `"live"` or your own environment names.
 - Use `sandbox` keys (`pp_sandbox_…`) where you used test keys. Standard and service keys share the one `pp_{env}_…` format; see [Authentication](../../concepts/authentication/).
 - Replace the removed error codes and sentinels:
