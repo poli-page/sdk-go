@@ -1,8 +1,8 @@
 package polipage_test
 
-// The Go snippets of the pages in snippetPages are files under examples/: a docs page embeds its
-// file, a README listed there would hold a copy that is checked here (README.md is not listed
-// yet), and every example program is built and run against the contract's mocks.
+// The Go snippets of the README and of the docs pages are files under examples/: a docs page
+// embeds its file, the README holds a copy that is checked here, and every example program is
+// built and run against the contract's mocks.
 //
 // A page shows the lines of its file between `// snippet:start` and `// snippet:end` (several
 // such regions follow one another), or the whole file when it has none. Snippet.astro in
@@ -27,6 +27,12 @@ import (
 
 // snippetPages are the pages that hold no SDK-language fence of their own.
 var snippetPages = []string{
+	"README.md",
+	"docs/src/content/docs/concepts/authentication.mdx",
+	"docs/src/content/docs/concepts/configuration.mdx",
+	"docs/src/content/docs/concepts/output-handling.mdx",
+	"docs/src/content/docs/concepts/render-modes.mdx",
+	"docs/src/content/docs/getting-started/install.mdx",
 	"docs/src/content/docs/getting-started/quick-start.mdx",
 	"docs/src/content/docs/production/cancellation.mdx",
 	"docs/src/content/docs/production/errors.mdx",
@@ -134,6 +140,16 @@ func codeFences(page string) []codeFence {
 	return fences
 }
 
+// readPaired reads an example file and refuses a snippet marker that opens or closes no
+// region: the page would show the marker, or drop the code after it.
+func readPaired(read func(string) (string, error), path string) (string, error) {
+	source, err := read(path)
+	if err == nil && strings.Count(source, "// snippet:") != 2*len(snippetRegion.FindAllString(source, -1)) {
+		err = fmt.Errorf("%s has a snippet marker without its pair", path)
+	}
+	return source, err
+}
+
 // checkPage returns what is wrong with a page, and the example files it shows. read returns
 // the content of an example file.
 func checkPage(name, content string, read func(string) (string, error)) (problems, shown []string) {
@@ -147,7 +163,7 @@ func checkPage(name, content string, read func(string) (string, error)) (problem
 		switch {
 		case f.lang == "go" && !isMDX && marker != nil:
 			shown = append(shown, marker[1])
-			source, err := read(marker[1])
+			source, err := readPaired(read, marker[1])
 			if err != nil {
 				report("line %d: %v", f.line, err)
 			} else if want := readmeCopy(snippetOf(source)); f.body != want {
@@ -181,10 +197,8 @@ func checkPage(name, content string, read func(string) (string, error)) (problem
 		if !embedded[variable] {
 			report("%s is imported and never embedded", file)
 		}
-		if source, err := read(file); err != nil {
+		if _, err := readPaired(read, file); err != nil {
 			report("%v", err)
-		} else if strings.Contains(snippetOf(source), "// snippet:") {
-			report("%s has an unpaired snippet marker", file)
 		}
 		shown = append(shown, file)
 	}
@@ -199,17 +213,24 @@ func readExample(path string) (string, error) {
 func TestDocsSnippetRules(t *testing.T) {
 	t.Parallel()
 	const source = "package main\n\nfunc main() {\n\t// snippet:start\n\tif ok {\n\t\trun()\n\t}\n\t// snippet:end\n}\n"
+	files := map[string]string{
+		"examples/a/main.go":          source,
+		"examples/unclosed/main.go":   "// snippet:start\nrun()\n",
+		"examples/half/main.go":       source + "// snippet:start\nrun()\n",
+		"examples/misspelled/main.go": "// snippet:start\nrun()\n// snippet:end \n",
+	}
 	read := func(path string) (string, error) {
-		switch path {
-		case "examples/a/main.go":
-			return source, nil
-		case "examples/unclosed/main.go":
-			return strings.Replace(source, "snippet:end", "snippet:ned", 1), nil
+		content, ok := files[path]
+		if !ok {
+			return "", os.ErrNotExist
 		}
-		return "", os.ErrNotExist
+		return content, nil
 	}
 	const marker = "<!-- snippet: examples/a/main.go -->\n"
 	const imports = "import a from '@examples/a/main.go?raw';\n"
+	embed := func(file string) string {
+		return "import a from '@" + file + "?raw';\n<Snippet code={a} />\n"
+	}
 	for name, tc := range map[string]struct {
 		page, content string
 		want          string // a part of the only problem, "" for none
@@ -222,13 +243,18 @@ func TestDocsSnippetRules(t *testing.T) {
 		"an mdx fence":                {"a.mdx", marker + "```go\nrun()\n```\n", `inline "go" fence`},
 		"an embed without its import": {"a.mdx", "<Snippet code={a} />\n", "no import"},
 		"an unused import":            {"a.mdx", imports, "never embedded"},
-		"an unpaired marker":          {"a.mdx", "import a from '@examples/unclosed/main.go?raw';\n<Snippet code={a} />\n", "unpaired snippet marker"},
 		"another spelling of go":      {"a.mdx", "```golang\nrun()\n```\n", `inline "golang" fence`},
 		"a fence with no language":    {"a.mdx", "~~~\nrun()\n~~~\n", `inline "" fence`},
 		"a text fence":                {"a.mdx", "```text\nanything\n```\n", ""},
 		"a listed command":            {"a.mdx", "```bash\ngo run ./cmd/demo\n```\n", ""},
 		"an unlisted command":         {"a.mdx", "```bash\ngo install ./...\n```\n", "not on the bash allow list"},
 		"an unlisted yaml line":       {"a.mdx", "```yaml\nkey: value\n```\n", "not on the yaml allow list"},
+		"an unclosed region":          {"a.mdx", embed("examples/unclosed/main.go"), "without its pair"},
+		"a region left open":          {"a.mdx", embed("examples/half/main.go"), "without its pair"},
+		"a misspelled end marker":     {"a.mdx", embed("examples/misspelled/main.go"), "without its pair"},
+		"a README copy of an unclosed region": {
+			"README.md", "<!-- snippet: examples/unclosed/main.go -->\n```go\nrun()\n```\n", "without its pair",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

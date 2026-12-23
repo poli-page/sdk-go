@@ -28,6 +28,16 @@ Install golangci-lint v2 once:
 go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2
 ```
 
+## Documentation snippets
+
+The Go snippets of the README and of the docs pages listed in
+`docs_examples_test.go` come from programs under `examples/`, which that file
+builds and runs against the contract's mocks. Edit the program, not the page: a
+page shows the lines between `// snippet:start` and `// snippet:end`, or the
+whole file. A docs page embeds the file; the README holds a copy under
+`<!-- snippet: path -->`, and `go test` prints the fence it expects when the two
+differ.
+
 ## API contract tests
 
 CI also runs `contract_test.go` against the
