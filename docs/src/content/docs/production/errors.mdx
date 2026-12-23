@@ -4,6 +4,9 @@ description: How the Poli Page Go SDK surfaces failures and how to handle each e
 ---
 
 import ErrorTable from '@preset/components/ErrorTable.astro';
+import Snippet from '../../../components/Snippet.astro';
+import errorType from '@examples/docs/errors-type/main.go?raw';
+import example from '@examples/docs/errors-handling/main.go?raw';
 
 Every failure returned by the SDK is a `*polipage.Error`. Use `errors.As` to extract typed fields and `errors.Is` against the package-level sentinels (`ErrUnauthorized`, `ErrDocumentGone`, …) for quick branching.
 
@@ -11,12 +14,7 @@ A sentinel matches by code, not by HTTP status. `ErrUnauthorized` matches `MISSI
 
 ## The error type
 
-```go
-var perr *polipage.Error
-if errors.As(err, &perr) {
-	fmt.Println(perr.Code, perr.StatusCode, perr.RequestID, perr.Message)
-}
-```
+<Snippet code={errorType} />
 
 `*Error` implements `Unwrap`, so `errors.Unwrap(err)` gives you the underlying I/O / context cause when present.
 
@@ -68,43 +66,7 @@ The full list of API codes lives in [the reference](../../reference/errors/).
 
 ## Example
 
-```go
-package main
-
-import (
-	"context"
-	"errors"
-	"fmt"
-	"os"
-
-	"github.com/poli-page/sdk-go"
-	"github.com/poli-page/sdk-go/option"
-)
-
-func main() {
-	client := polipage.NewClient(option.WithAPIKey(os.Getenv("POLI_PAGE_API_KEY")))
-
-	_, err := client.Render.PDF(context.Background(), polipage.RenderInput{
-		Project:  "billing",
-		Template: "invoice",
-		Data:     map[string]any{"invoiceNumber": "INV-001"},
-	})
-	if err != nil {
-		var perr *polipage.Error
-		if errors.As(err, &perr) {
-			if perr.IsRateLimitError() {
-				// RATE_LIMIT_EXCEEDED after the SDK's built-in retries, or
-				// QUOTA_EXCEEDED / OVERAGE_CAP_EXCEEDED, which the SDK never
-				// retries: queue the job for later, or report it as here.
-				fmt.Fprintln(os.Stderr, "rate limited, try again later; request id:", perr.RequestID)
-				os.Exit(1)
-			}
-			fmt.Println("code:", perr.Code, "request id:", perr.RequestID)
-		}
-		panic(err)
-	}
-}
-```
+<Snippet code={example} />
 
 ## See also
 - [Retries and idempotency](../retries-and-idempotency/)

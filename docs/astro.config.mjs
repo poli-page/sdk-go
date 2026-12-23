@@ -18,6 +18,8 @@ import { rehypeInlineCodeBreaks } from './src/preset/theme/inline-code-breaks.js
 // components (e.g. `@preset/components/ApiKeyCallout.astro`) and the
 // shared CSS path (`@preset/styles/poli-page.css`).
 const presetRoot = fileURLToPath(new URL('./src/preset', import.meta.url));
+// The pages embed the compiled snippet files of the repo's examples/.
+const examplesRoot = fileURLToPath(new URL('../examples', import.meta.url));
 
 // The page-set lint, with the SDK profile (the default). It goes in both places:
 // `markdown.processor` lints `.md` pages, `mdx()` lints `.mdx` pages.
@@ -33,7 +35,7 @@ export default defineConfig({
   redirects: { '/': '/sdk-go/getting-started/install/' },
   vite: {
     resolve: {
-      alias: { '@preset': presetRoot },
+      alias: { '@preset': presetRoot, '@examples': examplesRoot },
     },
   },
   markdown: {
