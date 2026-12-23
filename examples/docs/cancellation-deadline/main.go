@@ -25,7 +25,7 @@ func main() {
 		Data:     map[string]any{"invoiceNumber": "INV-001"},
 	})
 	switch {
-	case errors.Is(err, polipage.ErrTimeout):
+	case errors.Is(err, context.DeadlineExceeded): // while rendering or while downloading the PDF
 		log.Println("timeout")
 	case err != nil:
 		panic(err)

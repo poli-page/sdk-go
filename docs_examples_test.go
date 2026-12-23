@@ -1,8 +1,8 @@
 package polipage_test
 
-// The Go snippets of the README and of the docs pages are files under examples/: a docs page
-// embeds its file, the README holds a copy that is checked here, and every example program is
-// built and run against the contract's mocks.
+// The Go snippets of the pages in snippetPages are files under examples/: a docs page embeds its
+// file, a README listed there would hold a copy that is checked here (README.md is not listed
+// yet), and every example program is built and run against the contract's mocks.
 //
 // A page shows the lines of its file between `// snippet:start` and `// snippet:end` (several
 // such regions follow one another), or the whole file when it has none. Snippet.astro in
@@ -12,6 +12,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -180,8 +181,10 @@ func checkPage(name, content string, read func(string) (string, error)) (problem
 		if !embedded[variable] {
 			report("%s is imported and never embedded", file)
 		}
-		if _, err := read(file); err != nil {
+		if source, err := read(file); err != nil {
 			report("%v", err)
+		} else if strings.Contains(snippetOf(source), "// snippet:") {
+			report("%s has an unpaired snippet marker", file)
 		}
 		shown = append(shown, file)
 	}
@@ -197,10 +200,13 @@ func TestDocsSnippetRules(t *testing.T) {
 	t.Parallel()
 	const source = "package main\n\nfunc main() {\n\t// snippet:start\n\tif ok {\n\t\trun()\n\t}\n\t// snippet:end\n}\n"
 	read := func(path string) (string, error) {
-		if path != "examples/a/main.go" {
-			return "", os.ErrNotExist
+		switch path {
+		case "examples/a/main.go":
+			return source, nil
+		case "examples/unclosed/main.go":
+			return strings.Replace(source, "snippet:end", "snippet:ned", 1), nil
 		}
-		return source, nil
+		return "", os.ErrNotExist
 	}
 	const marker = "<!-- snippet: examples/a/main.go -->\n"
 	const imports = "import a from '@examples/a/main.go?raw';\n"
@@ -216,6 +222,7 @@ func TestDocsSnippetRules(t *testing.T) {
 		"an mdx fence":                {"a.mdx", marker + "```go\nrun()\n```\n", `inline "go" fence`},
 		"an embed without its import": {"a.mdx", "<Snippet code={a} />\n", "no import"},
 		"an unused import":            {"a.mdx", imports, "never embedded"},
+		"an unpaired marker":          {"a.mdx", "import a from '@examples/unclosed/main.go?raw';\n<Snippet code={a} />\n", "unpaired snippet marker"},
 		"another spelling of go":      {"a.mdx", "```golang\nrun()\n```\n", `inline "golang" fence`},
 		"a fence with no language":    {"a.mdx", "~~~\nrun()\n~~~\n", `inline "" fence`},
 		"a text fence":                {"a.mdx", "```text\nanything\n```\n", ""},
@@ -405,6 +412,46 @@ func TestExamplesRunAgainstTheContractMocks(t *testing.T) {
 				t.Errorf("%v\n%s", err, out)
 			}
 			for _, problem := range mock.serverProblems()[seen:] {
+				t.Error(problem)
+			}
+		})
+	}
+}
+
+// The cancellation page's deadline covers the render and then the PDF download, which the SDK
+// reports with different codes: its example takes both as a timeout.
+func TestDeadlineExampleTimesOutInBothPhases(t *testing.T) {
+	const program = "examples/docs/cancellation-deadline/main.go"
+	bin := filepath.Join(buildExamples(t, []string{program}), filepath.Base(filepath.Dir(program)))
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
+	contract := requireContract(t)
+	for phase, stalled := range map[string]string{"render": "/v1/", "download": "/storage/"} {
+		t.Run(phase, func(t *testing.T) {
+			t.Parallel() // each phase waits for the example's own deadline
+			mock := startExampleMock(t, contract)
+			front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if !strings.HasPrefix(r.URL.Path, stalled) {
+					mock.srv.Config.Handler.ServeHTTP(w, r)
+					return
+				}
+				// The request's context ends with the connection only once its body is read.
+				_, _ = io.Copy(io.Discard, r.Body)
+				<-r.Context().Done()
+			}))
+			t.Cleanup(front.Close)
+			ctx, cancel := context.WithTimeout(context.Background(), contractCaseTimeout)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, bin) //nolint:gosec // G204: a program this test has just built
+			cmd.Env = append(os.Environ(),
+				"POLI_PAGE_API_KEY="+contractTestAPIKey,
+				"EXAMPLE_MOCK_ADDR="+front.Listener.Addr().String())
+			out, err := cmd.CombinedOutput()
+			if err != nil || !strings.HasSuffix(strings.TrimSpace(string(out)), " timeout") {
+				t.Errorf("err = %v, want the example to log timeout and exit 0\n%s", err, out)
+			}
+			for _, problem := range mock.serverProblems() {
 				t.Error(problem)
 			}
 		})
