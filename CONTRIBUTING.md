@@ -49,6 +49,13 @@ unit tests above, the integration command below and the pre-push hook of
 `scripts/install-hooks.sh`. Download that version's `contract.json` once and
 set `export POLI_CONTRACT=<absolute path to contract.json>` in your shell.
 
+`TestContractCensus` also compares the SDK's public methods, params and error
+codes with the contract, by running the mirror's `census/census.py` at the
+pinned commit. It needs Python 3.9+ (with `venv`) and the network: it downloads
+the script and installs its grammars in a temporary virtualenv. `surface.map`
+names the files the census reads, so list every new non-test source file of the
+root package there. The API error codes live in `error_codes.go`.
+
 ## Integration tests
 
 Integration tests hit the API. They are gated behind a build tag and the

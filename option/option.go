@@ -19,6 +19,11 @@ import (
 // in order; later options override earlier ones for the same field.
 type RequestOption func(*clientconfig.Config) error
 
+// RenderOption is the per-call option of the render methods, the ones that
+// take [WithIdempotencyKey] besides the per-call options every method takes.
+// It is an alias of [RequestOption]: the two are the same type.
+type RenderOption = RequestOption
+
 // RetryEvent is re-exported from the underlying [clientconfig.RetryEvent]
 // so users importing only the option package can spell the hook signature
 // without reaching for polipage.RetryEvent.

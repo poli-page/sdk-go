@@ -95,7 +95,7 @@ var (
 )
 
 // ---------------------------------------------------------------------------
-// Contract format 3
+// Contract format 4
 // ---------------------------------------------------------------------------
 
 type contractFile struct {
@@ -1163,7 +1163,7 @@ func installCensus(t *testing.T) (script, python string) {
 func basePython(t *testing.T) string {
 	t.Helper()
 	for _, name := range []string{"python3", "python"} {
-		if exec.Command(name, "-c", "import venv").Run() == nil {
+		if exec.Command(name, "-c", "import venv").Run() == nil { //nolint:gosec // G204: one of the two names above
 			return name
 		}
 	}

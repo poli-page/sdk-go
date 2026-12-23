@@ -154,19 +154,19 @@ func (d *Documents) Proof(ctx context.Context, id string, opts ...option.Request
 
 // Verify looks up the documents of the key's organization, environment and
 // project scope whose PDF has the given SHA-256, newest first. No match is an
-// empty [VerifyResult.Matches], never an error. hash is sent as given: a
+// empty [VerifyResult.Matches], never an error. sha256 is sent as given: a
 // value that is not 64 lowercase hex characters gets the API's
 // 400 VALIDATION_ERROR.
 //
 // Spec §7.8.
-func (d *Documents) Verify(ctx context.Context, hash string, opts ...option.RequestOption) (*VerifyResult, error) {
+func (d *Documents) Verify(ctx context.Context, sha256 string, opts ...option.RequestOption) (*VerifyResult, error) {
 	per, err := resolvePerCall(opts)
 	if err != nil {
 		return nil, err
 	}
 	resp, err := d.client.post(ctx, constants.PathIntegrityVerify, struct {
 		SHA256 string `json:"sha256"`
-	}{hash}, per)
+	}{sha256}, per)
 	if err != nil {
 		return nil, err
 	}

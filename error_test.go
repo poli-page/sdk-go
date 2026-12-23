@@ -238,14 +238,14 @@ func TestError_isRetryable(t *testing.T) {
 }
 
 // TestErrorCodes_constantSetMatchesContract reads the ErrCode* constants
-// declared in error.go and checks their wire values are exactly the
-// contract's 32 API codes plus the SDK-internal codes: a removed code
-// left behind or a contract code missing both fail here.
+// declared in error_codes.go and checks their wire values are exactly the
+// contract's API and reserved codes plus the SDK-internal codes: a removed
+// code left behind or a contract code missing both fail here.
 func TestErrorCodes_constantSetMatchesContract(t *testing.T) {
 	t.Parallel()
-	file, err := parser.ParseFile(token.NewFileSet(), "error.go", nil, 0)
+	file, err := parser.ParseFile(token.NewFileSet(), "error_codes.go", nil, 0)
 	if err != nil {
-		t.Fatalf("parse error.go: %v", err)
+		t.Fatalf("parse error_codes.go: %v", err)
 	}
 	var got []string
 	for _, decl := range file.Decls {
@@ -269,7 +269,7 @@ func TestErrorCodes_constantSetMatchesContract(t *testing.T) {
 	}
 	want := []string{
 		// SDK-internal.
-		"invalid_options", "network_error", "timeout", "aborted", "unknown_error", "DOWNLOAD_FAILED", "invalid_response", "io_error",
+		"invalid_options", "network_error", "timeout", "aborted", "DOWNLOAD_FAILED", "invalid_response", "io_error",
 		// API codes kept from 0.9.
 		"MISSING_API_KEY", "INVALID_API_KEY", "API_KEY_EXPIRED", "PROJECT_OUT_OF_SCOPE", "PROJECT_ROLE_REQUIRED", "PROJECT_ACCESS_REQUIRES_PRO", "ORGANIZATION_CANCELLED", "ORGANIZATION_PURGED", "FORBIDDEN",
 		"VALIDATION_ERROR", "MISSING_DATA", "MISSING_TEMPLATE_SLUG", "PROJECT_REQUIRED_FOR_DOCUMENT",
@@ -282,6 +282,9 @@ func TestErrorCodes_constantSetMatchesContract(t *testing.T) {
 		"RENDER_TIMEOUT",
 		// API codes added with the document integrity proof.
 		"PROOF_NOT_AVAILABLE", "PROOF_SIGNING_UNAVAILABLE",
+		// API codes added by the contract census.
+		"ACCOUNT_DELETION_SCHEDULED", "ORGANIZATION_DELETION_SCHEDULED", "ENVIRONMENT_NOT_FOUND",
+		"STORAGE_ERROR", "TEMPLATE_HTML_MISSING",
 	}
 	slices.Sort(got)
 	slices.Sort(want)

@@ -30,7 +30,7 @@ type Render struct {
 // environment. Variadic options apply per-call; the most useful one is
 // [option.WithIdempotencyKey] when the caller has a natural identifier
 // (e.g. an invoice number) and wants to override the auto-generated UUID4.
-func (r *Render) Document(ctx context.Context, in RenderInput, opts ...option.RequestOption) (*DocumentDescriptor, error) {
+func (r *Render) Document(ctx context.Context, in RenderInput, opts ...option.RenderOption) (*DocumentDescriptor, error) {
 	per, err := resolveRender(in, opts)
 	if err != nil {
 		return nil, err
@@ -63,7 +63,7 @@ func (r *Render) Document(ctx context.Context, in RenderInput, opts ...option.Re
 // HTML over the API's response limit is *Error{Code: ErrCodeDocumentTooLarge}.
 //
 // Spec §6.4.
-func (r *Render) Preview(ctx context.Context, in RenderInput, opts ...option.RequestOption) (*PreviewResult, error) {
+func (r *Render) Preview(ctx context.Context, in RenderInput, opts ...option.RenderOption) (*PreviewResult, error) {
 	per, err := resolveRender(in, opts)
 	if err != nil {
 		return nil, err
@@ -91,7 +91,7 @@ func (r *Render) Preview(ctx context.Context, in RenderInput, opts ...option.Req
 // of ctx: the first bound to end wins. Past the SDK's timeout, the call returns
 // ErrCodeDownloadFailed with the message "Failed to download PDF: timeout" and
 // no status.
-func (r *Render) PDF(ctx context.Context, in RenderInput, opts ...option.RequestOption) ([]byte, error) {
+func (r *Render) PDF(ctx context.Context, in RenderInput, opts ...option.RenderOption) ([]byte, error) {
 	doc, err := r.Document(ctx, in, opts...)
 	if err != nil {
 		return nil, err
@@ -112,7 +112,7 @@ func (r *Render) PDF(ctx context.Context, in RenderInput, opts ...option.Request
 //
 // The caller MUST close the returned ReadCloser when done, even on early
 // return paths.
-func (r *Render) PDFStream(ctx context.Context, in RenderInput, opts ...option.RequestOption) (io.ReadCloser, error) {
+func (r *Render) PDFStream(ctx context.Context, in RenderInput, opts ...option.RenderOption) (io.ReadCloser, error) {
 	doc, err := r.Document(ctx, in, opts...)
 	if err != nil {
 		return nil, err
