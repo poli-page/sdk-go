@@ -12,6 +12,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -32,6 +33,11 @@ var snippetPages = []string{
 	"docs/src/content/docs/concepts/output-handling.mdx",
 	"docs/src/content/docs/concepts/render-modes.mdx",
 	"docs/src/content/docs/getting-started/install.mdx",
+	"docs/src/content/docs/getting-started/quick-start.mdx",
+	"docs/src/content/docs/production/cancellation.mdx",
+	"docs/src/content/docs/production/errors.mdx",
+	"docs/src/content/docs/production/observability.mdx",
+	"docs/src/content/docs/production/retries-and-idempotency.mdx",
 }
 
 // fenceAllowList is every line a bash, json or yaml fence of those pages may hold.
@@ -42,6 +48,7 @@ var fenceAllowList = map[string][]string{
 		"go run ./cmd/demo",
 		"# or remote-only, no checkout:",
 		"go run github.com/poli-page/sdk-go/cmd/demo@latest",
+		"export POLI_PAGE_API_KEY=pp_sandbox_x # replace with your key",
 	},
 	"json": nil,
 	"yaml": nil,
@@ -431,6 +438,46 @@ func TestExamplesRunAgainstTheContractMocks(t *testing.T) {
 				t.Errorf("%v\n%s", err, out)
 			}
 			for _, problem := range mock.serverProblems()[seen:] {
+				t.Error(problem)
+			}
+		})
+	}
+}
+
+// The cancellation page's deadline covers the render and then the PDF download, which the SDK
+// reports with different codes: its example takes both as a timeout.
+func TestDeadlineExampleTimesOutInBothPhases(t *testing.T) {
+	const program = "examples/docs/cancellation-deadline/main.go"
+	bin := filepath.Join(buildExamples(t, []string{program}), filepath.Base(filepath.Dir(program)))
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
+	contract := requireContract(t)
+	for phase, stalled := range map[string]string{"render": "/v1/", "download": "/storage/"} {
+		t.Run(phase, func(t *testing.T) {
+			t.Parallel() // each phase waits for the example's own deadline
+			mock := startExampleMock(t, contract)
+			front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if !strings.HasPrefix(r.URL.Path, stalled) {
+					mock.srv.Config.Handler.ServeHTTP(w, r)
+					return
+				}
+				// The request's context ends with the connection only once its body is read.
+				_, _ = io.Copy(io.Discard, r.Body)
+				<-r.Context().Done()
+			}))
+			t.Cleanup(front.Close)
+			ctx, cancel := context.WithTimeout(context.Background(), contractCaseTimeout)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, bin) //nolint:gosec // G204: a program this test has just built
+			cmd.Env = append(os.Environ(),
+				"POLI_PAGE_API_KEY="+contractTestAPIKey,
+				"EXAMPLE_MOCK_ADDR="+front.Listener.Addr().String())
+			out, err := cmd.CombinedOutput()
+			if err != nil || !strings.HasSuffix(strings.TrimSpace(string(out)), " timeout") {
+				t.Errorf("err = %v, want the example to log timeout and exit 0\n%s", err, out)
+			}
+			for _, problem := range mock.serverProblems() {
 				t.Error(problem)
 			}
 		})
