@@ -3,6 +3,11 @@ title: Render input
 description: RenderInput names a template of a project; the render uses the project's copy published in the API key's environment.
 ---
 
+import Snippet from '../../../components/Snippet.astro';
+import fields from '@examples/docs/render-input/main.go?raw';
+import preview from '@examples/docs/render-input-preview/main.go?raw';
+import example from '@examples/docs/render-welcome/main.go?raw';
+
 Every render method (`Render.PDF`, `Render.PDFStream`, `Render.Document`, `Render.Preview`, and the `RenderToFile` helper) takes one input type, `polipage.RenderInput`. It names a template of a project, and the render uses the project's copy published in the API key's environment. There is no version to pin and no inline-HTML input.
 
 ## Fields
@@ -14,15 +19,7 @@ Every render method (`Render.PDF`, `Render.PDFStream`, `Render.Document`, `Rende
 
 Unset optional fields are left out of the request.
 
-```go
-pdf, err := client.Render.PDF(ctx, polipage.RenderInput{
-	Project:     "billing",
-	Template:    "invoice",
-	Data:        map[string]any{"invoiceNumber": "INV-001", "total": 1280},
-	Format:      polipage.PageFormatA4,
-	Orientation: polipage.OrientationPortrait,
-})
-```
+<Snippet code={fields} />
 
 To publish a template, publish its project to the key's environment. To try a template or raw HTML without an API key, use the playground at [play.poli.page](https://play.poli.page). The stored HTML of a document you already rendered stays available through `Documents.Preview`.
 
@@ -30,39 +27,11 @@ To publish a template, publish its project to the key's environment. To try a te
 
 `Render.Preview` returns the paginated HTML of the published template for that input (`HTML`) and its page count (`PageCount`), for a live preview while a user types. Nothing is stored and nothing is billed. A `sandbox` key's preview is watermarked like its renders, and the API ignores `Metadata`. Previews have their own rate limit, 300 requests a minute per key.
 
-```go
-preview, err := client.Render.Preview(ctx, polipage.RenderInput{
-	Project:  "billing",
-	Template: "invoice",
-	Data:     map[string]any{"invoiceNumber": "INV-001"},
-})
-```
+<Snippet code={preview} />
 
 ## Example
 
-```go
-package main
-
-import (
-	"context"
-	"os"
-
-	"github.com/poli-page/sdk-go"
-	"github.com/poli-page/sdk-go/option"
-)
-
-func main() {
-	client := polipage.NewClient(option.WithAPIKey(os.Getenv("POLI_PAGE_API_KEY")))
-
-	if _, err := client.Render.PDF(context.Background(), polipage.RenderInput{
-		Project:  "getting-started",
-		Template: "welcome",
-		Data:     map[string]any{"name": "SDK Demo"},
-	}); err != nil {
-		panic(err)
-	}
-}
-```
+<Snippet code={example} />
 
 ## See also
 - [Output handling](../output-handling/)

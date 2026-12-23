@@ -4,6 +4,10 @@ description: How the Poli Page Go SDK authenticates with the API, and how an API
 ---
 
 import ApiKeyCallout from '@preset/components/ApiKeyCallout.astro';
+import Snippet from '../../../components/Snippet.astro';
+import newClient from '@examples/docs/auth-new-client/main.go?raw';
+import whoami from '@examples/auth-whoami/main.go?raw';
+import example from '@examples/docs/new-client/main.go?raw';
 
 The Poli Page Go SDK authenticates every request with a bearer token. An API key belongs to one environment of your organization, and its text names that environment.
 
@@ -13,11 +17,7 @@ The Poli Page Go SDK authenticates every request with a bearer token. An API key
 
 Pass the key to `NewClient` via `option.WithAPIKey`:
 
-```go
-client := polipage.NewClient(
-	option.WithAPIKey(os.Getenv("POLI_PAGE_API_KEY")),
-)
-```
+<Snippet code={newClient} />
 
 The SDK never reads `POLI_PAGE_API_KEY` implicitly. You always pass the key in. It sends the key as is and never inspects or validates it.
 
@@ -45,28 +45,11 @@ A render uses the project's copy published in the key's environment. Every key u
 
 `client.Auth.Whoami(ctx)` returns the key's `Identity`: `Auth` (key type `standard` or `service`, environment, role, expiry and the projects it is restricted to, nil when it reaches every project), `Key` (never its secret) and `Org`. An unknown or revoked key gets `INVALID_API_KEY`, an expired one `API_KEY_EXPIRED`.
 
-```go
-identity, err := client.Auth.Whoami(ctx)
-```
+<Snippet code={whoami} />
 
 ## Example
 
-```go
-package main
-
-import (
-	"os"
-
-	"github.com/poli-page/sdk-go"
-	"github.com/poli-page/sdk-go/option"
-)
-
-func main() {
-	_ = polipage.NewClient(
-		option.WithAPIKey(os.Getenv("POLI_PAGE_API_KEY")),
-	)
-}
-```
+<Snippet code={example} />
 
 ## See also
 - [Configuration](../configuration/)

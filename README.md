@@ -29,6 +29,7 @@ Requires Go 1.25 or later. Zero runtime dependencies.
 
 ### Render the welcome template
 
+<!-- snippet: examples/docs/readme-quick-start/main.go -->
 ```go
 package main
 
@@ -62,6 +63,7 @@ Run it with a sandbox key: `POLI_PAGE_API_KEY=pp_sandbox_x go run .` (replace `p
 
 A render uses the project's copy published in the API key's environment. For your own templates, publish the project to that environment, then swap the slugs:
 
+<!-- snippet: examples/docs/readme-own-template/main.go -->
 ```go
 pdf, err := client.Render.PDF(ctx, polipage.RenderInput{
     Project:  "billing",
@@ -74,6 +76,7 @@ To try a template or raw HTML without an API key, use the playground at [play.po
 
 ### Write a PDF to disk
 
+<!-- snippet: examples/docs/readme-render-to-file/main.go -->
 ```go
 err := polipage.RenderToFile(ctx, client, polipage.RenderInput{
     Project:  "getting-started",
@@ -108,6 +111,7 @@ The demo reads `POLI_PAGE_API_KEY` and the optional `POLI_PAGE_BASE_URL` from th
 
 ### Stream — for large PDFs or piping to S3 / HTTP responses
 
+<!-- snippet: examples/docs/readme-stream/main.go -->
 ```go
 body, err := client.Render.PDFStream(ctx, polipage.RenderInput{
     Project:  "billing",
@@ -117,7 +121,7 @@ body, err := client.Render.PDFStream(ctx, polipage.RenderInput{
 if err != nil {
     return err
 }
-defer body.Close()
+defer func() { _ = body.Close() }()
 
 // Pipe straight to an HTTP response, an S3 upload, a file — anything that
 // accepts io.Reader. Memory stays bounded regardless of document size.
@@ -130,6 +134,7 @@ The PDF download is bounded by the client's timeout (`option.WithTimeout`, or `o
 
 Every render produces a stored document, accessible via `documentId` for later download or thumbnails. `Render.PDF` and `Render.PDFStream` are conveniences that chain a presigned-URL fetch internally to return bytes; `Render.Document` returns just the descriptor (skip the auto-download when you'll fetch the bytes later).
 
+<!-- snippet: examples/docs/readme-stored-documents/main.go -->
 ```go
 // 1. Render and store
 doc, err := client.Render.Document(ctx, polipage.RenderInput{
@@ -165,6 +170,7 @@ Every stored document carries the SHA-256 of its PDF (`doc.SHA256`, nil when non
 
 `Documents.Proof` returns the proof of a document's generation, and the same proof signed by Poli Page as a compact JWS (ES256). It also answers for a deleted or expired document (`Proof.Document.State` says which). A document with no recorded hash returns `ErrProofNotAvailable` (`404 PROOF_NOT_AVAILABLE`). The SDK does not verify the signature: fetch `/.well-known/jwks.json` and check the `JWS` with a JOSE library.
 
+<!-- snippet: examples/docs/readme-proof/main.go -->
 ```go
 res, err := client.Documents.Proof(ctx, doc.DocumentID)
 // res.Proof.Hashes.PdfSha256, res.Proof.Document.State, res.JWS
@@ -172,6 +178,7 @@ res, err := client.Documents.Proof(ctx, doc.DocumentID)
 
 `Documents.VerifyFile` and `Documents.VerifyBytes` answer "did Poli Page generate this PDF?": they hash it on your machine, call `Documents.Verify` with the hash and return the matching documents of your key's scope, newest first, or an empty `Matches` (never an error). The PDF is never uploaded. `VerifyFile` reads the file as a stream, so its size does not matter; a path that is missing, a directory or another non-regular file returns `Code == ErrCodeIOError` with the message `Failed to read file: <path>: <reason>` and sends no request.
 
+<!-- snippet: examples/docs/readme-verify-file/main.go -->
 ```go
 res, err := client.Documents.VerifyFile(ctx, "invoice.pdf")
 for _, m := range res.Matches {
@@ -223,6 +230,7 @@ A render uses the project's copy published in the key's environment, and `Docume
 
 `Render.Preview` takes the same `RenderInput` as a render and returns the published template's paginated HTML (`HTML`) and its page count (`PageCount`), for a live preview while a user types. Nothing is stored and nothing is billed; a `sandbox` key's preview is watermarked like its renders, and `Metadata` is ignored by the API. Previews have their own rate limit (300 requests a minute per key), so they do not spend the render budget.
 
+<!-- snippet: examples/docs/readme-preview/main.go -->
 ```go
 preview, err := client.Render.Preview(ctx, in)
 if err != nil {
@@ -235,6 +243,7 @@ fmt.Fprint(w, preview.HTML)
 
 `Auth.Whoami` returns an `Identity`: `Auth` (key type `standard` or `service`, environment, role, expiry, the projects it is restricted to), `Key` (never its secret) and `Org`. `Auth.Projects` is nil when the key reaches every project.
 
+<!-- snippet: examples/docs/readme-whoami/main.go -->
 ```go
 identity, err := client.Auth.Whoami(ctx)
 if err != nil {
@@ -266,6 +275,7 @@ All options live in the [`option`](https://pkg.go.dev/github.com/poli-page/sdk-g
 
 The SDK returns a single error type, `*polipage.Error`, for every failure. Use [`errors.Is`](https://pkg.go.dev/errors#Is) against the package-level sentinels for quick branching, or [`errors.As`](https://pkg.go.dev/errors#As) to inspect the full value:
 
+<!-- snippet: examples/docs/readme-error-sentinels/main.go -->
 ```go
 import (
     "errors"
@@ -276,13 +286,21 @@ import (
 
 pdf, err := client.Render.PDF(ctx, in)
 if err != nil {
-    if errors.Is(err, polipage.ErrUnauthorized) { return refreshCredentials() } // MISSING_API_KEY, INVALID_API_KEY or API_KEY_EXPIRED
+    if errors.Is(err, polipage.ErrUnauthorized) { // MISSING_API_KEY, INVALID_API_KEY or API_KEY_EXPIRED
+        return refreshCredentials()
+    }
 
     var pErr *polipage.Error
     if errors.As(err, &pErr) {
-        if pErr.IsRateLimitError()  { return queueForLater() } // any 429: quota codes are never retried
-        if pErr.IsValidationError() { log.Println("bad input:", pErr.Message) }
-        if pErr.IsNetworkError()    { log.Println("network/timeout") }
+        if pErr.IsRateLimitError() { // any 429: quota codes are never retried
+            return queueForLater()
+        }
+        if pErr.IsValidationError() {
+            log.Println("bad input:", pErr.Message)
+        }
+        if pErr.IsNetworkError() {
+            log.Println("network/timeout")
+        }
         log.Printf("code=%s status=%d requestId=%s\n", pErr.Code, pErr.StatusCode, pErr.RequestID)
     }
     return err
@@ -291,6 +309,7 @@ if err != nil {
 
 A sentinel matches by error code, not by HTTP status. `ErrForbidden` matches `FORBIDDEN`, `PROJECT_OUT_OF_SCOPE`, `PROJECT_ROLE_REQUIRED` (your role on this restricted project is too low, the body names `requiredRole`: ask a maintainer of the project, or an owner or admin, for it) and `PROJECT_ACCESS_REQUIRES_PRO` (project-level access needs the Pro plan or above); none is retried. `ErrRateLimit` matches `QUOTA_EXCEEDED` and `OVERAGE_CAP_EXCEEDED`; to catch every `429`, use `IsRateLimitError()` as above. `ErrNotFound` matches only the generic `NOT_FOUND` code, so check the specific codes of a failed render:
 
+<!-- snippet: examples/docs/readme-error-codes/main.go -->
 ```go
 var pErr *polipage.Error
 if errors.As(err, &pErr) {
@@ -321,6 +340,7 @@ A `2xx` answer whose body is not JSON (a proxy or captive portal page between yo
 
 Pass a `context.Context` with a deadline or `cancel` to abort a render in flight:
 
+<!-- snippet: examples/docs/readme-cancellation/main.go -->
 ```go
 ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 defer cancel()
@@ -334,6 +354,7 @@ When the context is canceled, the SDK returns `*polipage.Error` with `Code == Er
 
 The SDK ships with `log/slog` integration as the primary observability mechanism:
 
+<!-- snippet: examples/docs/readme-logger/main.go -->
 ```go
 logger := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug}))
 client := polipage.NewClient(
@@ -346,6 +367,7 @@ One DEBUG line per HTTP attempt, one WARN per retry, one ERROR per terminal fail
 
 For SDK-level events that don't fit a log line, register hooks:
 
+<!-- snippet: examples/docs/readme-hooks/main.go -->
 ```go
 client := polipage.NewClient(
     option.WithAPIKey(os.Getenv("POLI_PAGE_API_KEY")),
@@ -364,6 +386,7 @@ Hooks are synchronous, optional, and panic-safe — a hook that panics never bre
 
 The SDK's hooks fire at SDK-level events (retry, terminal error). For full-fidelity HTTP middleware — tracing, request signing, response caching, fixture recording, request/response logging with bodies — wrap a `http.RoundTripper` and pass it via `option.WithHTTPClient`. This is the stdlib idiom; the SDK does nothing special to enable it.
 
+<!-- snippet: examples/docs/readme-middleware/main.go -->
 ```go
 type tracingTransport struct {
     base http.RoundTripper
@@ -372,8 +395,11 @@ type tracingTransport struct {
 func (t *tracingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
     start := time.Now()
     resp, err := t.base.RoundTrip(req)
+    if err != nil {
+        return nil, err
+    }
     log.Printf("%s %s → %d in %s", req.Method, req.URL.Path, resp.StatusCode, time.Since(start))
-    return resp, err
+    return resp, nil
 }
 
 client := polipage.NewClient(
@@ -390,6 +416,7 @@ Compose multiple layers by chaining `RoundTripper`s (each wraps the previous one
 
 For one-off per-request headers (a tracing ID, a tenant override, a feature flag), use `option.WithHeader` as a per-call option without rebuilding the client:
 
+<!-- snippet: examples/docs/readme-per-call-headers/main.go -->
 ```go
 ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 defer cancel()
@@ -406,6 +433,7 @@ Per-call header keys win over construction-time `WithHeader` entries for the sam
 
 The SDK retries on **5xx**, **429**, **network errors**, and **timeouts**, except `QUOTA_EXCEEDED`, `OVERAGE_CAP_EXCEEDED` (429) and `STORAGE_ACCESS_DENIED` (502), which waiting cannot fix: those are returned at once. Before retry `n` (1-based) the SDK waits `RetryDelay × 2^(n−1) × j`, with `j` a random factor in `[0.5, 1.5)`; a `Retry-After` header (integer seconds or HTTP-date, clamped to 30 s) replaces it when the server sends one. `Retry-After-Ms` is ignored. Go's HTTP transport may resend a GET once on a stale keep-alive connection; it never resends a POST. Over HTTP/2, a POST the server refuses before processing it (refused stream, `GOAWAY`) comes back as `network_error` and goes through the SDK's own retry; with `WithMaxRetries(0)` it is returned to you. Every POST sends an auto-generated `Idempotency-Key` (UUID v4), the same on every retry of that call; the API does not deduplicate on it, so a retried render can store a second document. Pass `option.WithIdempotencyKey("…")` as the last argument to override:
 
+<!-- snippet: examples/docs/readme-idempotency/main.go -->
 ```go
 _, err := client.Render.PDF(ctx, in, option.WithIdempotencyKey("inv-INV-001"))
 ```
@@ -420,10 +448,11 @@ _, err := client.Render.PDF(ctx, in, option.WithIdempotencyKey("inv-INV-001"))
 
 `*polipage.Client` is safe for concurrent use. Create **one client per process** and reuse it across goroutines — the underlying `*http.Client` pools connections automatically. The SDK has no async/sync split; goroutines + `context.Context` cover both concurrency and cancellation.
 
+<!-- snippet: examples/docs/readme-concurrency/main.go -->
 ```go
 var wg sync.WaitGroup
 results := make([]*polipage.DocumentDescriptor, len(invoices))
-errs    := make([]error, len(invoices))
+errs := make([]error, len(invoices))
 for i, inv := range invoices {
     wg.Add(1)
     go func(i int, inv Invoice) {

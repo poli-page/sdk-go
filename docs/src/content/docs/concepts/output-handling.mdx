@@ -3,18 +3,18 @@ title: Output handling
 description: Receive PDF bytes in memory, as an io.ReadCloser, written to disk, or stored server-side.
 ---
 
+import Snippet from '../../../components/Snippet.astro';
+import inMemory from '@examples/docs/output-pdf/main.go?raw';
+import streaming from '@examples/docs/output-pdf-stream/main.go?raw';
+import toFile from '@examples/docs/output-render-to-file/main.go?raw';
+import stored from '@examples/docs/output-document/main.go?raw';
+import example from '@examples/render-to-file/main.go?raw';
+
 The Go SDK gives you four ways to handle a rendered PDF: in-memory `[]byte`, a streaming `io.ReadCloser`, a write-to-disk helper, or a stored document on the server. Pick the one that matches how your code consumes the output.
 
 ## In-memory (`Render.PDF`)
 
-```go
-pdf, err := client.Render.PDF(ctx, polipage.RenderInput{
-	Project:  "billing",
-	Template: "invoice",
-	Data:     map[string]any{"invoiceNumber": "INV-001"},
-})
-// pdf: []byte — write, upload, return as-is.
-```
+<Snippet code={inMemory} />
 
 Best for documents that fit comfortably in process memory. The download is bounded as a whole by the client's timeout (`option.WithTimeout`, or `option.WithRequestTimeout` on the call), on top of `ctx`'s own deadline (the first to end wins); past it, the call returns `DOWNLOAD_FAILED` with the message `Failed to download PDF: timeout`.
 
@@ -22,18 +22,7 @@ Best for documents that fit comfortably in process memory. The download is bound
 
 For large PDFs or piping straight to an HTTP response or object store, use `Render.PDFStream` and let the SDK keep memory bounded. The caller MUST close the returned `io.ReadCloser`.
 
-```go
-body, err := client.Render.PDFStream(ctx, polipage.RenderInput{
-	Project:  "billing",
-	Template: "invoice",
-	Data:     map[string]any{"invoiceNumber": "INV-001"},
-})
-if err != nil {
-	return err
-}
-defer body.Close()
-// io.Copy(w, body) — pipe to an HTTP response, an S3 upload, or any io.Writer.
-```
+<Snippet code={streaming} />
 
 Here the timeout is an idle timeout: it bounds the wait for the storage's answer and each read, not the total, so a large PDF read at your own pace is not cut off. Past it, `Render.PDFStream` or the stream's `Read` returns `DOWNLOAD_FAILED` with the message `Failed to download PDF: timeout`.
 
@@ -41,30 +30,13 @@ Here the timeout is an idle timeout: it bounds the wait for the storage's answer
 
 The top-level `RenderToFile` helper streams bytes directly to disk with bounded memory. Parent directories are created automatically. The PDF is written to a temporary file in the same directory and renamed over the target only once complete, so a failed render, download or write leaves the target untouched. When the path is a symbolic link, the file it points to is written and the link stays a link. An existing target keeps its permission bits (without setuid, setgid or sticky), but not its owner or group, and other hard links to it keep the old content (the PDF is a new file renamed into place). A read-only target, or one that is not a regular file (a directory, FIFO, socket or device such as `/dev/stdout`), is refused before any API call; to write to a pipe or stdout, copy `Render.PDFStream` into it. A file that cannot be written returns `io_error` with the message `Failed to write PDF: <path>: <reason>`, for example `Failed to write PDF: /out/invoice.pdf: permission denied`.
 
-```go
-err := polipage.RenderToFile(
-	ctx,
-	client,
-	polipage.RenderInput{Project: "billing", Template: "invoice", Data: map[string]any{}},
-	"./out.pdf",
-)
-```
+<Snippet code={toFile} />
 
 ## Server-side storage (`Render.Document`)
 
 When you want the PDF to live on Poli Page's servers (for later download, preview, or thumbnails), use `Render.Document`. It returns a `*DocumentDescriptor` with `DocumentID`, `PresignedPDFURL`, and a `DownloadPDF` method.
 
-```go
-doc, err := client.Render.Document(ctx, polipage.RenderInput{
-	Project:  "billing",
-	Template: "invoice",
-	Data:     map[string]any{"invoiceNumber": "INV-001"},
-})
-if err != nil {
-	return err
-}
-pdf, err := doc.DownloadPDF(ctx)
-```
+<Snippet code={stored} />
 
 `PresignedPDFURL` has a 15-minute TTL. If it expires, call `client.Documents.Get(ctx, documentID)` to refresh.
 
@@ -72,35 +44,7 @@ pdf, err := doc.DownloadPDF(ctx)
 
 ## Example
 
-```go
-package main
-
-import (
-	"context"
-	"os"
-
-	"github.com/poli-page/sdk-go"
-	"github.com/poli-page/sdk-go/option"
-)
-
-func main() {
-	ctx := context.Background()
-	client := polipage.NewClient(option.WithAPIKey(os.Getenv("POLI_PAGE_API_KEY")))
-
-	if err := polipage.RenderToFile(
-		ctx,
-		client,
-		polipage.RenderInput{
-			Project:  "billing",
-			Template: "invoice",
-			Data:     map[string]any{"invoiceNumber": "INV-001", "total": 1280},
-		},
-		"./invoices/INV-001.pdf",
-	); err != nil {
-		panic(err)
-	}
-}
-```
+<Snippet code={example} />
 
 ## See also
 - [Cancellation](../../production/cancellation/)

@@ -169,6 +169,20 @@ func loadContract(path string) (*contractFile, error) {
 	return &c, nil
 }
 
+// requireContract reads the contract POLI_CONTRACT names; without it the test fails.
+func requireContract(t *testing.T) *contractFile {
+	t.Helper()
+	path := os.Getenv("POLI_CONTRACT")
+	if path == "" {
+		t.Fatal(`POLI_CONTRACT is not set: give it the path of the contract.json pinned in api-contract.pin (in CI, the output "path" of the poli-page/api-contract action)`)
+	}
+	contract, err := loadContract(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return contract
+}
+
 // decodeSdkCase decodes one case strictly: a field this file does not know fails the case
 // instead of being ignored. The known requirements are "cancellation" (policy.cancellationSdks
 // says who runs it) and "localProjectCheck" (the SDKs that reject an empty project before any
@@ -913,14 +927,7 @@ func runCase(c *sdkCase) []string {
 // ---------------------------------------------------------------------------
 
 func TestContract(t *testing.T) {
-	path := os.Getenv("POLI_CONTRACT")
-	if path == "" {
-		t.Fatal(`POLI_CONTRACT is not set: give it the path of the contract.json pinned in api-contract.pin (in CI, the output "path" of the poli-page/api-contract action)`)
-	}
-	contract, err := loadContract(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	contract := requireContract(t)
 
 	var cases []*sdkCase
 	var caseErrors []string
