@@ -5,6 +5,14 @@ description: Upgrade guides for the breaking changes between releases of the Go 
 
 This page tracks breaking changes between releases of `github.com/poli-page/sdk-go`. Before 1.0, a breaking change bumps the minor version. For the full per-release diff, see the [changelog](../changelog/).
 
+## From 0.19.0 to 0.29.0
+
+The SDK now passes the API contract v0.29.0. The module path does not change.
+
+- `polipage.ErrCodeUnknownError` is removed. Compare `Code` with the string `"unknown_error"`, which the SDK still sets on an API error whose JSON body has no code or error string.
+
+The full list is in [`CHANGELOG.md`](https://github.com/poli-page/sdk-go/blob/main/CHANGELOG.md) and [`MIGRATION.md`](https://github.com/poli-page/sdk-go/blob/main/MIGRATION.md).
+
 ## From 0.11.0 to 0.13.0
 
 0.12 was never released for Go: the SDK now shares its major.minor with the Poli Page API, and 0.13.0 passes the API contract v0.13.0. The module path does not change.

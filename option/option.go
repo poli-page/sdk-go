@@ -19,8 +19,8 @@ import (
 // in order; later options override earlier ones for the same field.
 type RequestOption func(*clientconfig.Config) error
 
-// RenderOption is the per-call option of the render methods, the ones that
-// take [WithIdempotencyKey] besides the per-call options every method takes.
+// RenderOption is the per-call option of the render methods, which take
+// [WithIdempotencyKey] and the per-call options every method takes.
 // It is an alias of [RequestOption]: the two are the same type.
 type RenderOption = RequestOption
 

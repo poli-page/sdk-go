@@ -44,6 +44,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1059,8 +1060,9 @@ var censusFiles = []string{"census.py", "queries/go.scm", "requirements.txt"}
 
 var pinPattern = regexp.MustCompile(`^([0-9a-f]{40}) v`)
 
-// censusTimeout bounds each download and each Python command; pip is the slowest.
-const censusTimeout = 5 * time.Minute
+// censusTimeout bounds each download and each Python command; pip is the slowest. It stays
+// well under the 300 s the integration run gives the whole package.
+const censusTimeout = time.Minute
 
 func TestContractCensus(t *testing.T) {
 	requireContract(t)
@@ -1129,6 +1131,47 @@ func TestContractCensus(t *testing.T) {
 	}
 }
 
+func TestContractCensusDownload(t *testing.T) {
+	const dropped = 0 // the connection closes without an answer
+	for name, tc := range map[string]struct {
+		answers  []int // one per request; the last one repeats
+		requests int
+		wantErr  string // empty: the body comes back
+	}{
+		"200":                  {answers: []int{200}, requests: 1},
+		"503 then 200":         {answers: []int{503, 200}, requests: 2},
+		"429 twice then 200":   {answers: []int{429, 429, 200}, requests: 3},
+		"dropped then 200":     {answers: []int{dropped, 200}, requests: 2},
+		"404 fails at once":    {answers: []int{404}, requests: 1, wantErr: "HTTP 404: the census needs an api-contract.pin commit with census/"},
+		"403 fails at once":    {answers: []int{403}, requests: 1, wantErr: "HTTP 403"},
+		"500 every time fails": {answers: []int{500}, requests: 4, wantErr: "HTTP 500"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				status := tc.answers[min(int(requests.Add(1)), len(tc.answers))-1]
+				if status == dropped {
+					panic(http.ErrAbortHandler)
+				}
+				w.WriteHeader(status)
+				_, _ = io.WriteString(w, "census")
+			}))
+			defer server.Close()
+
+			body, err := censusFetch(context.Background(), server.URL, time.Millisecond)
+			switch {
+			case tc.wantErr == "" && (err != nil || string(body) != "census"):
+				t.Errorf("censusFetch = %q, %v, want the body", body, err)
+			case tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)):
+				t.Errorf("censusFetch error = %v, want it to hold %q", err, tc.wantErr)
+			}
+			if got := int(requests.Load()); got != tc.requests {
+				t.Errorf("requests = %d, want %d", got, tc.requests)
+			}
+		})
+	}
+}
+
 // installCensus downloads census/ at the commit api-contract.pin names and installs its
 // grammars in a virtualenv. It returns the script and the virtualenv's Python.
 func installCensus(t *testing.T) (script, python string) {
@@ -1171,24 +1214,53 @@ func basePython(t *testing.T) string {
 	return ""
 }
 
+// censusRetries is how many times a download is tried again, like the curl --retry 3
+// that fetches contract.json from the same host in ci.yml.
+const censusRetries = 3
+
 func download(t *testing.T, url string) []byte {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), censusTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	body, err := censusFetch(ctx, url, time.Second)
 	if err != nil {
 		t.Fatal(err)
+	}
+	return body
+}
+
+// censusFetch GETs url and tries again after a transport error, a 429 or a 5xx,
+// pausing twice as long each time.
+func censusFetch(ctx context.Context, url string, pause time.Duration) ([]byte, error) {
+	for retry := 0; ; retry++ {
+		body, status, err := censusGet(ctx, url)
+		if status == http.StatusNotFound {
+			return nil, fmt.Errorf("GET %s: HTTP 404: the census needs an api-contract.pin commit with census/", url)
+		}
+		if err == nil && status == http.StatusOK {
+			return body, nil
+		}
+		transient := err != nil || status == http.StatusTooManyRequests || status >= http.StatusInternalServerError
+		if !transient || retry == censusRetries || ctx.Err() != nil {
+			return nil, fmt.Errorf("GET %s: HTTP %d %v", url, status, err)
+		}
+		time.Sleep(pause << retry)
+	}
+}
+
+// censusGet is one GET; the status is 0 when no answer came.
+func censusGet(ctx context.Context, url string) ([]byte, int, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, 0, err
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		t.Fatal(err)
+		return nil, 0, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(resp.Body)
-	if err != nil || resp.StatusCode != http.StatusOK {
-		t.Fatalf("GET %s: HTTP %d %v: the census needs an api-contract.pin commit with census/", url, resp.StatusCode, err)
-	}
-	return body
+	return body, resp.StatusCode, err
 }
 
 func writeFile(t *testing.T, path string, data []byte) {

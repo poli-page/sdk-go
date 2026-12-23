@@ -2,6 +2,9 @@ package polipage
 
 // SDK-internal error codes. These do not appear in API responses; the SDK
 // sets them on errors raised before, around, or after the HTTP call.
+//
+// One more value has no constant: "unknown_error", the code of an API error
+// whose JSON body has no code or error string.
 const (
 	// ErrCodeInvalidOptions marks constructor or per-call option validation
 	// failures (empty API key, malformed metadata, etc.).
