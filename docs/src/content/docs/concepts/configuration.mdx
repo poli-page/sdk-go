@@ -3,6 +3,9 @@ title: Configuration
 description: Per-client and per-call functional options for timeouts, retries, and observability hooks.
 ---
 
+import Snippet from '../../../components/Snippet.astro';
+import example from '@examples/docs/configuration-client/main.go?raw';
+
 `NewClient` accepts a variadic list of `option.RequestOption` values. The same option type is reused for per-call overrides on every render and document method — pass options as the last argument to override the client-wide value for that call.
 
 ## Construction-time options
@@ -25,29 +28,7 @@ description: Per-client and per-call functional options for timeouts, retries, a
 
 ## Example
 
-```go
-package main
-
-import (
-	"log/slog"
-	"os"
-	"time"
-
-	"github.com/poli-page/sdk-go"
-	"github.com/poli-page/sdk-go/option"
-)
-
-func main() {
-	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
-	_ = polipage.NewClient(
-		option.WithAPIKey(os.Getenv("POLI_PAGE_API_KEY")),
-		option.WithTimeout(30*time.Second),
-		option.WithMaxRetries(3),
-		option.WithRetryDelay(250*time.Millisecond),
-		option.WithLogger(logger),
-	)
-}
-```
+<Snippet code={example} />
 
 ## See also
 - [Authentication](../authentication/)

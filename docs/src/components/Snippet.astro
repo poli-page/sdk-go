@@ -1,0 +1,23 @@
+---
+// Shows an example file of examples/: the lines between `// snippet:start` and `// snippet:end`
+// (several such regions follow one another), or the whole file when it has none.
+// docs_examples_test.go applies the same rule to the README.
+import { Code } from '@astrojs/starlight/components';
+
+interface Props {
+	/** The file, imported with `?raw`. */
+	code: string;
+}
+
+const dedent = (block: string) => {
+	const lines = block.split('\n');
+	const shared = Math.min(...lines.filter(Boolean).map((line) => line.length - line.replace(/^\t+/, '').length));
+	return lines.map((line) => line.slice(shared)).join('\n');
+};
+
+const source = Astro.props.code;
+const regions = [...source.matchAll(/^[ \t]*\/\/ snippet:start\n(.*?)^[ \t]*\/\/ snippet:end$/gms)];
+const shown = regions.length ? regions.map(([, region]) => dedent(region!)).join('') : source;
+---
+
+<Code code={shown.replace(/\n+$/, '')} lang="go" />
