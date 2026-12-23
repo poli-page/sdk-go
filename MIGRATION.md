@@ -5,6 +5,14 @@ This file documents breaking changes between releases of
 before 1.0 a breaking change bumps the minor version, from 1.0 on the
 major version, and every breaking change comes with an entry here.
 
+## From 0.19.0 to 0.29.0
+
+The SDK now passes the API contract v0.29.0. The module path does not change.
+
+| 0.19.0 | 0.29.0 |
+| --- | --- |
+| `polipage.ErrCodeUnknownError` (`unknown_error`) | removed: compare `Code` with the string `"unknown_error"`, which the SDK still sets on an API error whose JSON body has no code or error string |
+
 ## From 0.11.0 to 0.13.0
 
 0.12 was never released for Go: the SDK now shares its major.minor with the

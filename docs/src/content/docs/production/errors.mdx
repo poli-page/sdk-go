@@ -58,6 +58,10 @@ Returned by the Poli Page API. Uppercase, snake-case. The SDK forwards the code 
   { code: 'STORAGE_ACCESS_DENIED', when: 'The organization\'s own storage bucket refuses access (502).', recovery: 'Not retried: restore the bucket role, then call again.' },
   { code: 'RATE_LIMIT_EXCEEDED', when: 'Too many requests (429).', recovery: 'Retried like any 429, honoring Retry-After.' },
   { code: 'ORGANIZATION_PAYMENT_GRACE', when: 'The organization\'s billing is past due.', recovery: 'Update the payment method in the dashboard.' },
+  { code: 'ORGANIZATION_DELETION_SCHEDULED', when: 'The organization is scheduled for deletion (401): every call with its keys is refused, reads included.', recovery: 'Not retried: cancel the deletion in the dashboard.' },
+  { code: 'ACCOUNT_DELETION_SCHEDULED', when: 'A personal key whose owner\'s account deletion is scheduled (401). Service account keys keep working.', recovery: 'Not retried: cancel the account deletion, or use a service account key.' },
+  { code: 'STORAGE_ERROR', when: 'The lookup of the organization\'s storage failed (500).', recovery: 'Retried like any 5xx.' },
+  { code: 'TEMPLATE_HTML_MISSING', when: 'A render or preview found the template but not its stored HTML (500).', recovery: 'Retried like any 5xx; contact support if it persists.' },
   { code: 'PUBLISH_IN_PROGRESS', when: 'A publish holds the project in the key\'s environment (503).', recovery: 'Retried like any 5xx, honoring Retry-After.' },
   { code: 'INTERNAL_ERROR', when: 'The API returned 5xx. Also the code of an error answer whose body is not JSON (a gateway page) or fails while it is read, with its real status and the message `HTTP <status>`.', recovery: 'Automatically retried; contact support if it persists.' },
 ]} />

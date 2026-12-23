@@ -15,6 +15,10 @@ package polipage_test
 // Locally: `POLI_CONTRACT=/path/to/contract.json go test -run TestContract .`. Without it the
 // test fails. A `-run` or `-skip` filter with a "/" runs a part of the cases, so the
 // all-passed check is not made then.
+//
+// TestContractCensus runs the mirror's census/census.py, which compares the public methods,
+// params and error codes of the files surface.map names with the contract. It downloads it at
+// the commit api-contract.pin names and needs Python 3.9+ and the network.
 
 import (
 	"bytes"
@@ -31,12 +35,16 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -46,7 +54,7 @@ import (
 
 // contractFormatVersion is the contract.json layout this file reads (README of
 // poli-page/api-contract).
-const contractFormatVersion = 3
+const contractFormatVersion = 4
 
 // contractSDKName is this SDK's name in policy.cancellationSdks.
 const contractSDKName = "go"
@@ -88,7 +96,7 @@ var (
 )
 
 // ---------------------------------------------------------------------------
-// Contract format 3
+// Contract format 4
 // ---------------------------------------------------------------------------
 
 type contractFile struct {
@@ -1041,4 +1049,257 @@ func TestContractUnpassedCases(t *testing.T) {
 			}
 		})
 	}
+}
+
+// ---------------------------------------------------------------------------
+// Census: the public methods, params and error codes are the contract's
+// ---------------------------------------------------------------------------
+
+// censusFiles are the files of the mirror's census/ directory this SDK needs.
+var censusFiles = []string{"census.py", "queries/go.scm", "requirements.txt"}
+
+var pinPattern = regexp.MustCompile(`^([0-9a-f]{40}) v`)
+
+// censusTimeout bounds each download and each Python command; pip is the slowest. It stays
+// well under the 300 s the integration run gives the whole package.
+const censusTimeout = time.Minute
+
+func TestContractCensus(t *testing.T) {
+	requireContract(t)
+	contract, err := filepath.Abs(os.Getenv("POLI_CONTRACT"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile("surface.map")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var surface struct {
+		Files []string `json:"files"`
+	}
+	if err := json.Unmarshal(raw, &surface); err != nil {
+		t.Fatalf("surface.map: %v", err)
+	}
+
+	// The census reads only the files surface.map names: a method in any other would pass unseen.
+	t.Run("surface.map lists every source file", func(t *testing.T) {
+		all, err := filepath.Glob("*.go")
+		if err != nil {
+			t.Fatal(err)
+		}
+		sources := slices.DeleteFunc(all, func(name string) bool { return strings.HasSuffix(name, "_test.go") })
+		if got := slices.Sorted(slices.Values(surface.Files)); !slices.Equal(got, sources) {
+			t.Errorf("surface.map files = %v, want every non-test source file %v", got, sources)
+		}
+	})
+
+	script, python := installCensus(t)
+	for name, tc := range map[string]struct {
+		file, added string // source appended to a copy of one file
+		want        []string
+	}{
+		"this SDK": {},
+		"a fake public method": {
+			"render.go", "\nfunc (r *Render) FakeMethod() {}\n",
+			[]string{"Render: extra method render.FakeMethod"},
+		},
+		"a fake error code": {
+			"error_codes.go", "\nconst ErrCodeFake = \"FAKE_CODE\"\n",
+			[]string{"codes: extra FAKE_CODE"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root := "."
+			if tc.file != "" {
+				root = t.TempDir()
+				for _, file := range append([]string{"surface.map"}, surface.Files...) {
+					source, err := os.ReadFile(file)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if file == tc.file {
+						source = append(source, tc.added...)
+					}
+					writeFile(t, filepath.Join(root, file), source)
+				}
+			}
+			if got := runCensus(t, python, script, contract, root); !slices.Equal(got, tc.want) {
+				t.Errorf("census problems:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(tc.want, "\n"))
+			}
+		})
+	}
+}
+
+func TestContractCensusDownload(t *testing.T) {
+	const dropped = 0 // the connection closes without an answer
+	for name, tc := range map[string]struct {
+		answers  []int // one per request; the last one repeats
+		requests int
+		wantErr  string // empty: the body comes back
+	}{
+		"200":                  {answers: []int{200}, requests: 1},
+		"503 then 200":         {answers: []int{503, 200}, requests: 2},
+		"429 twice then 200":   {answers: []int{429, 429, 200}, requests: 3},
+		"dropped then 200":     {answers: []int{dropped, 200}, requests: 2},
+		"404 fails at once":    {answers: []int{404}, requests: 1, wantErr: "HTTP 404: the census needs an api-contract.pin commit with census/"},
+		"403 fails at once":    {answers: []int{403}, requests: 1, wantErr: "HTTP 403"},
+		"500 every time fails": {answers: []int{500}, requests: 4, wantErr: "HTTP 500"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				status := tc.answers[min(int(requests.Add(1)), len(tc.answers))-1]
+				if status == dropped {
+					panic(http.ErrAbortHandler)
+				}
+				w.WriteHeader(status)
+				_, _ = io.WriteString(w, "census")
+			}))
+			defer server.Close()
+
+			body, err := censusFetch(context.Background(), server.URL, time.Millisecond)
+			switch {
+			case tc.wantErr == "" && (err != nil || string(body) != "census"):
+				t.Errorf("censusFetch = %q, %v, want the body", body, err)
+			case tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)):
+				t.Errorf("censusFetch error = %v, want it to hold %q", err, tc.wantErr)
+			}
+			if got := int(requests.Load()); got != tc.requests {
+				t.Errorf("requests = %d, want %d", got, tc.requests)
+			}
+		})
+	}
+}
+
+// installCensus downloads census/ at the commit api-contract.pin names and installs its
+// grammars in a virtualenv. It returns the script and the virtualenv's Python.
+func installCensus(t *testing.T) (script, python string) {
+	t.Helper()
+	pin, err := os.ReadFile("api-contract.pin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	commit := pinPattern.FindSubmatch(pin)
+	if commit == nil {
+		t.Fatal("api-contract.pin: the first line must be '<40-hex commit> vX.Y.Z'")
+	}
+	dir := t.TempDir()
+	for _, name := range censusFiles {
+		url := fmt.Sprintf("https://raw.githubusercontent.com/poli-page/api-contract/%s/census/%s", commit[1], name)
+		writeFile(t, filepath.Join(dir, name), download(t, url))
+	}
+
+	venv := filepath.Join(dir, "venv")
+	mustRun(t, basePython(t), "-m", "venv", venv)
+	python = filepath.Join(venv, "bin", "python")
+	if runtime.GOOS == "windows" {
+		python = filepath.Join(venv, "Scripts", "python.exe")
+	}
+	mustRun(t, python, "-m", "pip", "install", "--quiet", "--disable-pip-version-check",
+		"--require-hashes", "-r", filepath.Join(dir, "requirements.txt"))
+	return filepath.Join(dir, "census.py"), python
+}
+
+// basePython finds a Python that can make a virtualenv: Windows has no python3, and its
+// Store alias of that name runs nothing.
+func basePython(t *testing.T) string {
+	t.Helper()
+	for _, name := range []string{"python3", "python"} {
+		if exec.Command(name, "-c", "import venv").Run() == nil { //nolint:gosec // G204: one of the two names above
+			return name
+		}
+	}
+	t.Fatal("the census needs Python 3.9+ with the venv module: none found")
+	return ""
+}
+
+// censusRetries is how many times a download is tried again, like the curl --retry 3
+// that fetches contract.json from the same host in ci.yml.
+const censusRetries = 3
+
+func download(t *testing.T, url string) []byte {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), censusTimeout)
+	defer cancel()
+	body, err := censusFetch(ctx, url, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return body
+}
+
+// censusFetch GETs url and tries again after a transport error, a 429 or a 5xx,
+// pausing twice as long each time.
+func censusFetch(ctx context.Context, url string, pause time.Duration) ([]byte, error) {
+	for retry := 0; ; retry++ {
+		body, status, err := censusGet(ctx, url)
+		if status == http.StatusNotFound {
+			return nil, fmt.Errorf("GET %s: HTTP 404: the census needs an api-contract.pin commit with census/", url)
+		}
+		if err == nil && status == http.StatusOK {
+			return body, nil
+		}
+		transient := err != nil || status == http.StatusTooManyRequests || status >= http.StatusInternalServerError
+		if !transient || retry == censusRetries || ctx.Err() != nil {
+			return nil, fmt.Errorf("GET %s: HTTP %d %v", url, status, err)
+		}
+		time.Sleep(pause << retry)
+	}
+}
+
+// censusGet is one GET; the status is 0 when no answer came.
+func censusGet(ctx context.Context, url string) ([]byte, int, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, 0, err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(resp.Body)
+	return body, resp.StatusCode, err
+}
+
+func writeFile(t *testing.T, path string, data []byte) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func mustRun(t *testing.T, name string, args ...string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), censusTimeout)
+	defer cancel()
+	//nolint:gosec // G204: the test's own Python and paths
+	if out, err := exec.CommandContext(ctx, name, args...).CombinedOutput(); err != nil {
+		t.Fatalf("%s %s: %v\n%s", name, strings.Join(args, " "), err, out)
+	}
+}
+
+// runCensus runs census.py from the directory root and returns the problems it printed.
+func runCensus(t *testing.T, python, script, contract, root string) []string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), censusTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, python, script) //nolint:gosec // G204: the test's own Python and paths
+	cmd.Dir = root
+	cmd.Env = append(os.Environ(), "POLI_CONTRACT="+contract)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	problems := strings.FieldsFunc(string(out), func(r rune) bool { return r == '\n' || r == '\r' })
+	// Exit 1 with problems on stdout is a verdict; anything else (a usage error, a missing
+	// grammar, another contract format, a crash) is not.
+	var exit *exec.ExitError
+	if err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 1 || len(problems) == 0) {
+		t.Fatalf("census: %v\n%s", err, stderr.String())
+	}
+	return problems
 }

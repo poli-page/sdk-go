@@ -21,14 +21,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   any value a newer API adds, returned as is; empty when the API predates
   0.26. The SDK never compares `DeleteAfter` with its own clock: a deleted
   document is the API's `410 DOCUMENT_GONE`.
+- `ErrCodeOrganizationDeletionScheduled` and `ErrCodeAccountDeletionScheduled`
+  (401), `ErrCodeEnvironmentNotFound` (404), `ErrCodeStorageError` and
+  `ErrCodeTemplateHTMLMissing` (500, retried).
+- `option.RenderOption`, the type of the render methods' options. It is an
+  alias of `option.RequestOption`, so existing calls compile unchanged.
+
+### Removed
+
+- The `ErrCodeUnknownError` constant: no contract list holds `unknown_error`.
+  The SDK still sets that code on an error body with neither `code` nor
+  `error`; compare with the string `"unknown_error"`.
 
 ### Changed
 
 - CI, the integration tests and the Release workflow run the API contract
-  v0.29.0-dev.2 (pinned in `api-contract.pin`, contract format 3). Every case
+  v0.29.0-dev.6 (pinned in `api-contract.pin`, contract format 4). Every case
   must pass: `tests/contract-skip.json` is gone, and the contract test fails,
   instead of skipping, when `POLI_CONTRACT` is not set. The publish upload
   routes and error codes of the API are not exposed by this SDK.
+- The tests also run the contract's census, which fails on a missing or extra
+  public method, param or error code.
+- The `ErrCode*` constants are declared in `error_codes.go`.
 
 ## [0.19.0] - 2026-12-05
 
