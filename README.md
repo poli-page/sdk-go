@@ -25,6 +25,11 @@ go get github.com/poli-page/sdk-go
 
 Requires Go 1.25 or later. Zero runtime dependencies.
 
+To use what is on `main` before it is released, install a commit with
+`go get github.com/poli-page/sdk-go@<commit>`. `go.mod` records it as a
+pseudo-version, numbered after the last tag, and the SDK reports the version it
+will be released as in its `User-Agent`.
+
 ## Quick start
 
 ### Render the welcome template
