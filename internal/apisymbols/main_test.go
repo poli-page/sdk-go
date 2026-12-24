@@ -106,6 +106,34 @@ func TestRemovedSinceFails(t *testing.T) {
 	}
 }
 
+// The release script reads what the command prints: one removed symbol a line.
+func TestCommandPrintsOneRemovedSymbolPerLine(t *testing.T) {
+	repo := newRepo(t, "v0.19.0")
+	apply(t, repo, removeCode)
+	apply(t, repo, edit{"option/option.go", "func WithKey() {}", ""})
+	t.Chdir(repo)
+
+	stdout, err := os.Create(filepath.Join(t.TempDir(), "stdout"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	args, previous := os.Args, os.Stdout
+	t.Cleanup(func() {
+		os.Args, os.Stdout = args, previous
+		_ = stdout.Close()
+	})
+	os.Args, os.Stdout = []string{"apisymbols", "v0.19.0"}, stdout
+	main()
+
+	got, err := os.ReadFile(stdout.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "option.WithKey\nsdk.Code\n"; string(got) != want {
+		t.Errorf("printed %q, want %q", got, want)
+	}
+}
+
 // A git hook, like the pre-push one that runs `go test`, exports GIT_DIR. The
 // tests' git commands must not write there.
 func TestGitHookEnvironmentIsIgnored(t *testing.T) {
