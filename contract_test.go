@@ -1172,9 +1172,81 @@ func TestContractCensusDownload(t *testing.T) {
 	}
 }
 
+// TestContractDocs generates the reference pages and runs the contract's docs coverage
+// check on the repository: every census method has a page, an example and a line in the
+// README, every API code is on the errors page, and a moved pin is in the CHANGELOG.
+func TestContractDocs(t *testing.T) {
+	requireContract(t)
+	contract, err := filepath.Abs(os.Getenv("POLI_CONTRACT"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := []string{"POLI_CONTRACT=" + contract}
+	runWith(t, env, "go", "run", "./scripts/extract-api/main.go")
+
+	script := filepath.Join(t.TempDir(), "check-consumer.py")
+	writeFile(t, script, download(t, fmt.Sprintf(
+		"https://raw.githubusercontent.com/poli-page/api-contract/%s/check-consumer.py", contractPin(t))))
+	// The check compares the pin with the last release's, which a shallow clone (CI's
+	// checkout) does not have.
+	if strings.TrimSpace(runWith(t, nil, "git", "rev-parse", "--is-shallow-repository")) == "true" {
+		env = append(env, "GIT_DIR="+fullHistory(t))
+	}
+	runWith(t, env, basePython(t), script, "docs")
+}
+
+// fullHistory fetches the history and tags of HEAD into a repository of its own and returns
+// its git directory, so that the checkout stays as it is.
+func fullHistory(t *testing.T) string {
+	t.Helper()
+	origin := strings.TrimSpace(runWith(t, nil, "git", "remote", "get-url", "origin"))
+	head := strings.TrimSpace(runWith(t, nil, "git", "rev-parse", "HEAD"))
+	dir := t.TempDir()
+	runWith(t, nil, "git", "init", "--quiet", dir)
+	gitDir := filepath.Join(dir, ".git")
+	runWith(t, nil, "git", "--git-dir", gitDir, "fetch", "--quiet", "--tags", origin, head)
+	runWith(t, nil, "git", "--git-dir", gitDir, "update-ref", "--no-deref", "HEAD", head)
+	return gitDir
+}
+
+// runWith runs a command with env added to the test's own, and returns what it printed.
+func runWith(t *testing.T, env []string, name string, args ...string) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), censusTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // G204: the test's own commands and paths
+	cmd.Env = append(os.Environ(), env...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%s %s: %v\n%s", name, strings.Join(args, " "), err, out)
+	}
+	return string(out)
+}
+
 // installCensus downloads census/ at the commit api-contract.pin names and installs its
 // grammars in a virtualenv. It returns the script and the virtualenv's Python.
 func installCensus(t *testing.T) (script, python string) {
+	t.Helper()
+	commit := contractPin(t)
+	dir := t.TempDir()
+	for _, name := range censusFiles {
+		url := fmt.Sprintf("https://raw.githubusercontent.com/poli-page/api-contract/%s/census/%s", commit, name)
+		writeFile(t, filepath.Join(dir, name), download(t, url))
+	}
+
+	venv := filepath.Join(dir, "venv")
+	runWith(t, nil, basePython(t), "-m", "venv", venv)
+	python = filepath.Join(venv, "bin", "python")
+	if runtime.GOOS == "windows" {
+		python = filepath.Join(venv, "Scripts", "python.exe")
+	}
+	runWith(t, nil, python, "-m", "pip", "install", "--quiet", "--disable-pip-version-check",
+		"--require-hashes", "-r", filepath.Join(dir, "requirements.txt"))
+	return filepath.Join(dir, "census.py"), python
+}
+
+// contractPin is the api-contract commit api-contract.pin names.
+func contractPin(t *testing.T) string {
 	t.Helper()
 	pin, err := os.ReadFile("api-contract.pin")
 	if err != nil {
@@ -1184,21 +1256,7 @@ func installCensus(t *testing.T) (script, python string) {
 	if commit == nil {
 		t.Fatal("api-contract.pin: the first line must be '<40-hex commit> vX.Y.Z'")
 	}
-	dir := t.TempDir()
-	for _, name := range censusFiles {
-		url := fmt.Sprintf("https://raw.githubusercontent.com/poli-page/api-contract/%s/census/%s", commit[1], name)
-		writeFile(t, filepath.Join(dir, name), download(t, url))
-	}
-
-	venv := filepath.Join(dir, "venv")
-	mustRun(t, basePython(t), "-m", "venv", venv)
-	python = filepath.Join(venv, "bin", "python")
-	if runtime.GOOS == "windows" {
-		python = filepath.Join(venv, "Scripts", "python.exe")
-	}
-	mustRun(t, python, "-m", "pip", "install", "--quiet", "--disable-pip-version-check",
-		"--require-hashes", "-r", filepath.Join(dir, "requirements.txt"))
-	return filepath.Join(dir, "census.py"), python
+	return string(commit[1])
 }
 
 // basePython finds a Python that can make a virtualenv: Windows has no python3, and its
@@ -1270,16 +1328,6 @@ func writeFile(t *testing.T, path string, data []byte) {
 	}
 	if err := os.WriteFile(path, data, 0o644); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func mustRun(t *testing.T, name string, args ...string) {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), censusTimeout)
-	defer cancel()
-	//nolint:gosec // G204: the test's own Python and paths
-	if out, err := exec.CommandContext(ctx, name, args...).CombinedOutput(); err != nil {
-		t.Fatalf("%s %s: %v\n%s", name, strings.Join(args, " "), err, out)
 	}
 }
 

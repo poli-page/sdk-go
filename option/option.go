@@ -15,8 +15,9 @@ import (
 	"github.com/poli-page/sdk-go/internal/clientconfig"
 )
 
-// RequestOption mutates a [clientconfig.Config]. NewClient applies options
-// in order; later options override earlier ones for the same field.
+// RequestOption configures the client at NewClient, or one call when passed to
+// a method. Options apply in order; later options override earlier ones for the
+// same field.
 type RequestOption func(*clientconfig.Config) error
 
 // RenderOption is the per-call option of the render methods, which take

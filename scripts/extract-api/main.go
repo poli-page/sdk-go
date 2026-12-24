@@ -1,12 +1,18 @@
-// Command extract-api walks the public Poli Page Go SDK surface with
-// go/packages + go/doc and emits the docs/src/content/docs/reference/
-// tree consumed by the Starlight site.
+// Command extract-api reads the public surface of the Poli Page Go SDK and emits
+// the docs/src/content/docs/reference/ tree consumed by the Starlight site.
+//
+// The names of the methods, params and error codes come from the contract census
+// (contract.json); signatures, types and doc comments come from the Go sources
+// (go/parser + go/doc). A census name the sources do not have stops the run.
+//
+// Run from the repo root or from docs/. POLI_CONTRACT names contract.json; when
+// it is unset, the one api-contract.pin names is downloaded.
 //
 // Output shape is defined by docs/src/preset/ (the §4 reference contract):
 //
 //	reference/
 //	  client.mdx
-//	  methods/<slug>.mdx       (one per public method, see methodTargets)
+//	  methods/<slug>.mdx       (one per census method, local helper and RenderToFile)
 //	  types.mdx
 //	  errors.mdx
 //	  runtime-support.mdx
@@ -18,23 +24,31 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/doc"
 	"go/parser"
 	"go/token"
+	"io"
 	"log"
+	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
 
 const (
 	moduleName       = "github.com/poli-page/sdk-go"
-	extractorVersion = "0.1.0"
+	extractorVersion = "0.2.0"
 )
 
 func main() {
@@ -51,35 +65,37 @@ func main() {
 
 	refOut := filepath.Join(repoRoot, "docs", "src", "content", "docs", "reference")
 	methodsOut := filepath.Join(refOut, "methods")
-	examplesRoot := filepath.Join(repoRoot, "examples")
 
-	// 1. Clear previous output and recreate.
+	// 1. Read the census and the sources.
+	census, err := readContract(repoRoot)
+	must(err)
+	m, err := buildModel(repoRoot, census)
+	must(err)
+
+	// 2. Clear previous output and recreate.
 	if err := os.RemoveAll(refOut); err != nil && !os.IsNotExist(err) {
 		log.Fatalf("extract-api: cannot clear %s: %v", refOut, err)
 	}
 	must(os.MkdirAll(methodsOut, 0o755))
 
-	// 2. Parse the SDK packages with go/parser and feed go/doc.
-	pkgDocs := loadDocs(repoRoot)
-
 	// 3. Build each page.
-	must(os.WriteFile(filepath.Join(refOut, "client.mdx"), []byte(renderClientPage(pkgDocs)), 0o644))
+	must(os.WriteFile(filepath.Join(refOut, "client.mdx"), []byte(renderClientPage(m)), 0o644))
 
-	for _, m := range methodTargets {
-		examplePath := filepath.Join(examplesRoot, m.exampleDir, "main.go")
+	for _, target := range m.methods {
+		examplePath := filepath.Join(repoRoot, "examples", target.example, "main.go")
 		example, err := os.ReadFile(examplePath)
 		if err != nil {
-			log.Fatalf("extract-api: example file missing for %s: %s", m.slug, examplePath)
+			log.Fatalf("extract-api: example file missing for %s: %s", target.slug, examplePath)
 		}
-		page := renderMethodPage(m, pkgDocs, string(example))
-		must(os.WriteFile(filepath.Join(methodsOut, m.slug+".mdx"), []byte(page), 0o644))
+		page := renderMethodPage(target, string(example))
+		must(os.WriteFile(filepath.Join(methodsOut, target.slug+".mdx"), []byte(page), 0o644))
 	}
 
-	must(os.WriteFile(filepath.Join(refOut, "types.mdx"), []byte(renderTypesPage(pkgDocs)), 0o644))
-	must(os.WriteFile(filepath.Join(refOut, "errors.mdx"), []byte(renderErrorsPage()), 0o644))
+	must(os.WriteFile(filepath.Join(refOut, "types.mdx"), []byte(renderTypesPage(m)), 0o644))
+	must(os.WriteFile(filepath.Join(refOut, "errors.mdx"), []byte(renderErrorsPage(m)), 0o644))
 	must(os.WriteFile(filepath.Join(refOut, "runtime-support.mdx"), []byte(renderRuntimeSupportPage()), 0o644))
 
-	meta := buildMetaSidecar()
+	meta := buildMetaSidecar(m)
 	metaBytes, err := json.MarshalIndent(meta, "", "  ")
 	must(err)
 	must(os.WriteFile(filepath.Join(refOut, "_meta.json"), append(metaBytes, '\n'), 0o644))
@@ -94,24 +110,519 @@ func must(err error) {
 }
 
 // ---------------------------------------------------------------------------
+// The census: contract.json and surface.map
+// ---------------------------------------------------------------------------
+
+// contract is the part of contract.json the reference is built from.
+type contract struct {
+	SDKMethods []struct {
+		Method string          `json:"method"`
+		Route  string          `json:"route"`
+		Params []contractParam `json:"params"`
+	} `json:"sdkMethods"`
+	// LocalHelpers are the methods that hash on the caller's side.
+	LocalHelpers []string `json:"localHelpers"`
+	Errors       []struct {
+		Method string `json:"method"`
+		Route  string `json:"route"`
+		Code   string `json:"code"`
+	} `json:"errors"`
+	Routes []struct {
+		Method    string `json:"method"`
+		Path      string `json:"path"`
+		Responses []struct {
+			Status int `json:"status"`
+			Body   struct {
+				Kind string `json:"kind"`
+			} `json:"body"`
+		} `json:"responses"`
+	} `json:"routes"`
+	Policy struct {
+		APICodes  map[string]int      `json:"apiCodes"`
+		SDKErrors map[string]struct{} `json:"sdkErrors"`
+	} `json:"policy"`
+	ReservedCodes map[string]int `json:"reservedCodes"`
+}
+
+type contractParam struct {
+	Name     string `json:"name"`
+	Required bool   `json:"required"`
+}
+
+// surfaceMap is the part of surface.map that ties census names to Go names.
+type surfaceMap struct {
+	Types  map[string][]string `json:"types"`
+	Codes  []string            `json:"codes"`
+	Params map[string]string   `json:"params"`
+}
+
+var pinPattern = regexp.MustCompile(`^([0-9a-f]{40}) v`)
+
+// readContract reads the file POLI_CONTRACT names, or else downloads the
+// contract.json of the commit api-contract.pin names.
+func readContract(repoRoot string) (*contract, error) {
+	var data []byte
+	var err error
+	if path := os.Getenv("POLI_CONTRACT"); path != "" {
+		data, err = os.ReadFile(path)
+	} else {
+		data, err = downloadContract(repoRoot)
+	}
+	if err != nil {
+		return nil, err
+	}
+	var c contract
+	if err := json.Unmarshal(data, &c); err != nil {
+		return nil, fmt.Errorf("contract.json: %w", err)
+	}
+	return &c, nil
+}
+
+func downloadContract(repoRoot string) ([]byte, error) {
+	pin, err := os.ReadFile(filepath.Join(repoRoot, "api-contract.pin"))
+	if err != nil {
+		return nil, err
+	}
+	commit := pinPattern.FindSubmatch(pin)
+	if commit == nil {
+		return nil, errors.New("api-contract.pin: the first line must be '<40-hex commit> vX.Y.Z'")
+	}
+	url := fmt.Sprintf("https://raw.githubusercontent.com/poli-page/api-contract/%s/contract.json", commit[1])
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("GET %s: HTTP %d", url, resp.StatusCode)
+	}
+	return io.ReadAll(resp.Body)
+}
+
+// ---------------------------------------------------------------------------
+// The model: the census names resolved against the Go sources
+// ---------------------------------------------------------------------------
+
+type model struct {
+	pkg, optionPkg *doc.Package
+	methods        []method
+	sdkErrors      []errorRow         // the codes the SDK sets itself
+	apiErrors      map[int][]errorRow // the API codes, by HTTP status
+}
+
+type method struct {
+	name      string // "Render.PDF", "RenderToFile"
+	namespace string // the Client field, "" for a top-level function
+	slug      string // file slug under reference/methods/
+	example   string // examples/<dir>/main.go
+	fn        *doc.Func
+	params    []paramRow
+	errors    []errorRow
+}
+
+type paramRow struct {
+	Name        string `json:"name"`
+	Type        string `json:"type"`
+	Required    bool   `json:"required"`
+	Description string `json:"description"`
+}
+
+type errorRow struct {
+	Code string `json:"code"`
+	When string `json:"when"`
+}
+
+// helperCalls gives the census method each helper calls. A helper is not a
+// route of its own: it fails the ways that method does.
+var helperCalls = map[string]string{
+	"documents.verifyBytes": "documents.verify",
+	"documents.verifyFile":  "documents.verify",
+	"renderToFile":          "render.pdfStream",
+}
+
+// fileHelper is the one public function the census does not list.
+const fileHelper = "renderToFile"
+
+func buildModel(repoRoot string, c *contract) (*model, error) {
+	raw, err := os.ReadFile(filepath.Join(repoRoot, "surface.map"))
+	if err != nil {
+		return nil, err
+	}
+	var surface surfaceMap
+	if err := json.Unmarshal(raw, &surface); err != nil {
+		return nil, fmt.Errorf("surface.map: %w", err)
+	}
+	var codeFiles []string
+	for _, file := range surface.Codes {
+		codeFiles = append(codeFiles, filepath.Join(repoRoot, file))
+	}
+	texts, err := codeTexts(codeFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	m := &model{
+		pkg:       parsePkg(repoRoot, "polipage"),
+		optionPkg: parsePkg(filepath.Join(repoRoot, "option"), "option"),
+		apiErrors: map[int][]errorRow{},
+	}
+
+	routes := map[string]string{} // census method -> route
+	params := map[string][]contractParam{}
+	var names []string
+	for _, sm := range c.SDKMethods {
+		names = append(names, sm.Method)
+		routes[sm.Method] = sm.Route
+		params[sm.Method] = sm.Params
+	}
+	for _, name := range append(slices.Clone(c.LocalHelpers), fileHelper) {
+		route, ok := routes[helperCalls[name]]
+		if !ok {
+			return nil, fmt.Errorf("%s: no census method in helperCalls for this helper", name)
+		}
+		names = append(names, name)
+		routes[name] = route
+	}
+
+	for _, name := range names {
+		target, err := m.resolve(name, surface)
+		if err != nil {
+			return nil, err
+		}
+		target.slug = slug(name)
+		target.example = target.slug
+		if _, err := os.Stat(filepath.Join(repoRoot, "examples", target.slug, "main.go")); err != nil && helperCalls[name] != "" {
+			target.example = slug(helperCalls[name])
+		}
+		target.params, err = m.paramRows(target.fn, params[name], surface)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+		target.errors, err = errorRows(c, routes[name], target.fn, texts)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+		m.methods = append(m.methods, target)
+	}
+
+	for _, code := range slices.Sorted(maps.Keys(c.Policy.SDKErrors)) {
+		if _, ok := c.Policy.APICodes[code]; ok {
+			continue // raised by the SDK too, but listed with the API codes
+		}
+		row, err := textRow(code, texts)
+		if err != nil {
+			return nil, err
+		}
+		m.sdkErrors = append(m.sdkErrors, row)
+	}
+	statuses := maps.Clone(c.Policy.APICodes)
+	maps.Copy(statuses, c.ReservedCodes)
+	for _, code := range slices.Sorted(maps.Keys(statuses)) {
+		row, err := textRow(code, texts)
+		if err != nil {
+			return nil, err
+		}
+		m.apiErrors[statuses[code]] = append(m.apiErrors[statuses[code]], row)
+	}
+	return m, nil
+}
+
+// resolve finds the Go function or method of a census name. The two spellings
+// differ only in case ("pdfStream" and "PDFStream").
+func (m *model) resolve(name string, surface surfaceMap) (method, error) {
+	namespace, short, found := strings.Cut(name, ".")
+	if !found {
+		for _, f := range m.pkg.Funcs {
+			if strings.EqualFold(f.Name, name) {
+				return method{name: f.Name, fn: f}, nil
+			}
+		}
+		return method{}, fmt.Errorf("%s: no such function", name)
+	}
+	for _, typeName := range surface.Types[namespace] {
+		t := findType(m.pkg, typeName)
+		if t == nil {
+			continue
+		}
+		for _, f := range t.Methods {
+			if strings.EqualFold(f.Name, short) {
+				return method{name: typeName + "." + f.Name, namespace: typeName, fn: f}, nil
+			}
+		}
+	}
+	return method{}, fmt.Errorf("%s: no such method on the types surface.map names", name)
+}
+
+var camelBoundary = regexp.MustCompile(`([a-z0-9])([A-Z])`)
+
+// slug is the file name of a census method: "render.pdfStream" is
+// "render-pdf-stream", as the contract's docs check expects it.
+func slug(name string) string {
+	name = camelBoundary.ReplaceAllString(name, "$1-$2")
+	return strings.ToLower(strings.ReplaceAll(name, ".", "-"))
+}
+
+// argTexts describes the arguments that no doc comment does. The others are
+// described by the doc comment of their type or struct field.
+var argTexts = map[string]string{
+	"ctx":    "Cancels the call, or bounds it with a deadline.",
+	"c":      "The client that renders the PDF.",
+	"id":     "The document's id (DocumentDescriptor.DocumentID).",
+	"sha256": "The SHA-256 of the PDF, 64 lowercase hex characters.",
+	"data":   "The bytes of the PDF.",
+	"path":   "The path of the file.",
+}
+
+type goArg struct {
+	name, typ, base string // base is typ without "...", "*" and the package
+	variadic        bool
+}
+
+func goArgs(fn *doc.Func) []goArg {
+	var args []goArg
+	for _, f := range fn.Decl.Type.Params.List {
+		typ := formatExpr(f.Type)
+		base := strings.TrimLeft(typ, ".*")
+		base = base[strings.LastIndex(base, ".")+1:]
+		_, variadic := f.Type.(*ast.Ellipsis)
+		for _, n := range f.Names {
+			args = append(args, goArg{n.Name, typ, base, variadic})
+		}
+	}
+	return args
+}
+
+// paramRows is the parameter table of fn. For a census method it holds ctx,
+// the params the census lists under their Go spelling, then the options; a
+// helper, which the census does not describe, lists its Go arguments.
+func (m *model) paramRows(fn *doc.Func, census []contractParam, surface surfaceMap) ([]paramRow, error) {
+	args := goArgs(fn)
+	var rows []paramRow
+	add := func(a goArg) error {
+		text := argTexts[a.name]
+		if text == "" {
+			text = m.typeText(a.base)
+		}
+		if text == "" {
+			return fmt.Errorf("param %s: no description", a.name)
+		}
+		rows = append(rows, paramRow{Name: a.name, Type: a.typ, Required: !a.variadic, Description: text})
+		return nil
+	}
+	if census == nil {
+		for _, a := range args {
+			if err := add(a); err != nil {
+				return nil, err
+			}
+		}
+		return rows, nil
+	}
+
+	for _, a := range args {
+		if a.base == "Context" {
+			if err := add(a); err != nil {
+				return nil, err
+			}
+		}
+	}
+	for _, p := range census {
+		row, err := m.censusRow(p, args, surface)
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, row)
+	}
+	for _, a := range args {
+		if a.variadic {
+			if err := add(a); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return rows, nil
+}
+
+// censusRow finds a census param among the Go arguments: by name, by the type
+// surface.map gives that param, or as a struct field with that JSON name.
+func (m *model) censusRow(p contractParam, args []goArg, surface surfaceMap) (paramRow, error) {
+	for _, a := range args {
+		if strings.EqualFold(a.name, p.Name) || surface.Params[a.base] == p.Name {
+			text := argTexts[a.name]
+			if text == "" {
+				text = m.typeText(a.base)
+			}
+			return paramRow{Name: a.name, Type: a.typ, Required: p.Required, Description: text}, nil
+		}
+		t := findType(m.pkg, a.base)
+		if t == nil {
+			continue
+		}
+		spec, ok := t.Decl.Specs[0].(*ast.TypeSpec)
+		if !ok {
+			continue
+		}
+		st, ok := spec.Type.(*ast.StructType)
+		if !ok {
+			continue
+		}
+		for _, f := range st.Fields.List {
+			if f.Tag == nil || len(f.Names) == 0 {
+				continue
+			}
+			tag, err := strconv.Unquote(f.Tag.Value)
+			if err != nil {
+				return paramRow{}, err
+			}
+			if jsonName, _, _ := strings.Cut(reflect.StructTag(tag).Get("json"), ","); jsonName != p.Name {
+				continue
+			}
+			text := plainText(f.Doc.Text(), f.Names[0].Name)
+			if text == "" {
+				return paramRow{}, fmt.Errorf("param %s: %s.%s has no doc comment", p.Name, a.base, f.Names[0].Name)
+			}
+			return paramRow{Name: a.name + "." + f.Names[0].Name, Type: formatExpr(f.Type), Required: p.Required, Description: text}, nil
+		}
+	}
+	return paramRow{}, fmt.Errorf("param %s of the census is not a Go argument", p.Name)
+}
+
+// typeText is the first sentence of the doc comment of an SDK type.
+func (m *model) typeText(name string) string {
+	for _, pkg := range []*doc.Package{m.pkg, m.optionPkg} {
+		if t := findType(pkg, name); t != nil {
+			return firstSentence(plainText(t.Doc, name))
+		}
+	}
+	return ""
+}
+
+// errorRows lists what a method can fail with: the codes the census gives its
+// route, and those the SDK raises itself around the request.
+func errorRows(c *contract, route string, fn *doc.Func, texts map[string]string) ([]errorRow, error) {
+	var codes []string
+	for _, e := range c.Errors {
+		if e.Method+" "+e.Route == route {
+			codes = append(codes, e.Code)
+		}
+	}
+	slices.SortFunc(codes, func(a, b string) int {
+		if byStatus := c.Policy.APICodes[a] - c.Policy.APICodes[b]; byStatus != 0 {
+			return byStatus
+		}
+		return strings.Compare(a, b)
+	})
+	codes = slices.Compact(codes)
+	codes = append(codes, "invalid_options", "network_error", "timeout", "aborted")
+
+	kind, err := answerKind(c, route)
+	if err != nil {
+		return nil, err
+	}
+	if kind == "json" {
+		codes = append(codes, "invalid_response")
+	}
+	// The methods that answer with the PDF itself download it.
+	downloads := fn.Name == "RenderToFile"
+	for _, r := range fn.Decl.Type.Results.List {
+		if typ := formatExpr(r.Type); typ == "[]byte" || typ == "io.ReadCloser" {
+			downloads = true
+		}
+	}
+	if downloads {
+		codes = append(codes, "DOWNLOAD_FAILED")
+	}
+	if strings.HasSuffix(fn.Name, "File") {
+		codes = append(codes, "io_error")
+	}
+
+	rows := make([]errorRow, 0, len(codes))
+	for _, code := range codes {
+		row, err := textRow(code, texts)
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, row)
+	}
+	return rows, nil
+}
+
+// answerKind is the body kind of the success answer of a route.
+func answerKind(c *contract, route string) (string, error) {
+	for _, r := range c.Routes {
+		if r.Method+" "+r.Path != route {
+			continue
+		}
+		for _, response := range r.Responses {
+			if response.Status < http.StatusMultipleChoices {
+				return response.Body.Kind, nil
+			}
+		}
+	}
+	return "", fmt.Errorf("route %s: the census has no success answer", route)
+}
+
+func textRow(code string, texts map[string]string) (errorRow, error) {
+	text, ok := texts[code]
+	if !ok {
+		return errorRow{}, fmt.Errorf("code %s of the census has no Go constant", code)
+	}
+	return errorRow{Code: code, When: text}, nil
+}
+
+// codeTexts reads the error-code constants of files: value -> doc comment. Of
+// two constants with one value, the first one speaks for it.
+func codeTexts(files []string) (map[string]string, error) {
+	texts := map[string]string{}
+	fset := token.NewFileSet()
+	for _, path := range files {
+		f, err := parser.ParseFile(fset, path, nil, parser.ParseComments)
+		if err != nil {
+			return nil, err
+		}
+		for _, decl := range f.Decls {
+			gen, ok := decl.(*ast.GenDecl)
+			if !ok || gen.Tok != token.CONST {
+				continue
+			}
+			for _, spec := range gen.Specs {
+				value, ok := spec.(*ast.ValueSpec)
+				if !ok || len(value.Names) != 1 || len(value.Values) != 1 {
+					continue
+				}
+				lit, ok := value.Values[0].(*ast.BasicLit)
+				if !ok || lit.Kind != token.STRING {
+					continue
+				}
+				code, err := strconv.Unquote(lit.Value)
+				if err != nil {
+					return nil, err
+				}
+				if _, seen := texts[code]; seen {
+					continue
+				}
+				text := plainText(value.Doc.Text(), value.Names[0].Name)
+				if text == "" {
+					return nil, fmt.Errorf("%s: %s has no doc comment", path, value.Names[0].Name)
+				}
+				texts[code] = text
+			}
+		}
+	}
+	return texts, nil
+}
+
+// ---------------------------------------------------------------------------
 // Package loading via go/parser + go/doc
 // ---------------------------------------------------------------------------
 
-type pkgInfo struct {
-	docPkg *doc.Package
-}
-
-// loadDocs parses the two packages the SDK exposes (root + option) and
-// returns their go/doc views. Tests / internal packages are skipped.
-func loadDocs(repoRoot string) map[string]*pkgInfo {
-	result := map[string]*pkgInfo{
-		"":       parsePkg(repoRoot, "polipage"),
-		"option": parsePkg(filepath.Join(repoRoot, "option"), "option"),
-	}
-	return result
-}
-
-func parsePkg(dir, name string) *pkgInfo {
+// parsePkg returns the go/doc view of a package of the SDK, tests left out.
+func parsePkg(dir, name string) *doc.Package {
 	fset := token.NewFileSet()
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -143,7 +654,7 @@ func parsePkg(dir, name string) *pkgInfo {
 	if err != nil {
 		log.Fatalf("extract-api: doc.NewFromFiles %s: %v", dir, err)
 	}
-	return &pkgInfo{docPkg: docPkg}
+	return docPkg
 }
 
 // ---------------------------------------------------------------------------
@@ -179,13 +690,7 @@ func cleanDoc(s string) string {
 	if s == "" {
 		return ""
 	}
-	s = godocLinkRe.ReplaceAllStringFunc(s, func(match string) string {
-		inner := strings.TrimSuffix(strings.TrimPrefix(match, "["), "]")
-		if strings.HasPrefix(inner, "http") || strings.Contains(inner, ":") {
-			return match
-		}
-		return inner
-	})
+	s = unwrapLinks(s)
 	s = strings.ReplaceAll(s, "{", "\\{")
 	s = strings.ReplaceAll(s, "}", "\\}")
 	s = lessThanIdentRe.ReplaceAllString(s, "&lt;$1")
@@ -197,6 +702,24 @@ var (
 	lessThanIdentRe = regexp.MustCompile(`<([A-Za-z/*])`)
 )
 
+// plainText is a doc comment as one line of plain text, for a table cell: godoc
+// links are unwrapped and the opening "Name is " or "Name marks " is cut, with
+// the HTTP status that may follow it ("a 401: ").
+func plainText(comment, name string) string {
+	s := unwrapLinks(strings.Join(strings.Fields(comment), " "))
+	opening := regexp.MustCompile(`^` + regexp.QuoteMeta(name) + ` (marks|is) (a \d{3}: )?`)
+	if rest := opening.ReplaceAllString(s, ""); rest != s && rest != "" {
+		return strings.ToUpper(rest[:1]) + rest[1:]
+	}
+	return s
+}
+
+func unwrapLinks(s string) string {
+	return godocLinkRe.ReplaceAllStringFunc(s, func(match string) string {
+		return strings.TrimSuffix(strings.TrimPrefix(match, "["), "]")
+	})
+}
+
 func escapeFrontmatter(s string) string {
 	s = strings.ReplaceAll(s, "\n", " ")
 	if r := []rune(s); len(r) > 150 {
@@ -205,30 +728,6 @@ func escapeFrontmatter(s string) string {
 	s = strings.ReplaceAll(s, "\\", "\\\\")
 	s = strings.ReplaceAll(s, "\"", "\\\"")
 	return s
-}
-
-// findFunc returns the *doc.Func with the given name on the receiver type
-// (empty receiver matches top-level functions).
-func findFunc(pkg *doc.Package, recv, name string) *doc.Func {
-	if recv == "" {
-		for _, f := range pkg.Funcs {
-			if f.Name == name {
-				return f
-			}
-		}
-		return nil
-	}
-	for _, t := range pkg.Types {
-		if t.Name != recv {
-			continue
-		}
-		for _, m := range t.Methods {
-			if m.Name == name {
-				return m
-			}
-		}
-	}
-	return nil
 }
 
 func findType(pkg *doc.Package, name string) *doc.Type {
@@ -341,188 +840,36 @@ func formatExpr(e ast.Expr) string {
 }
 
 // ---------------------------------------------------------------------------
-// Method targets — the public surface
-// ---------------------------------------------------------------------------
-
-type methodTarget struct {
-	slug        string // file slug under reference/methods/
-	displayName string // "Render.PDF", "RenderToFile"
-	receiver    string // "Render", "Documents", "DocumentDescriptor", "" for top-level fn
-	method      string // method or function name
-	exampleDir  string // examples/<dir>/main.go
-	errorCodes  []errorRow
-}
-
-type errorRow struct {
-	code string
-	when string
-}
-
-func defaultErrors(extra ...errorRow) []errorRow {
-	base := []errorRow{
-		{"VALIDATION_ERROR", "Request body failed validation."},
-		{"PROJECT_NOT_FOUND", "No project matches the slug."},
-		{"PROJECT_NOT_IN_ENVIRONMENT", "The project is not published in the key's environment."},
-		{"TEMPLATE_NOT_FOUND", "The published project has no template with that slug."},
-		{"TEMPLATE_UNSAFE", "The template, a partial or an SVG asset holds script or another injection attempt (400); `Message` (the API's `detail`) names the first construct found. Not retryable: fix the template."},
-		{"QUOTA_EXCEEDED", "Monthly quota reached (429). Not retryable: it lasts until the monthly reset."},
-		{"RATE_LIMIT_EXCEEDED", "Too many requests. Retryable."},
-		{"PUBLISH_IN_PROGRESS", "A publish holds the project in the key's environment. Retryable after Retry-After."},
-		{"timeout", "Per-request deadline exceeded. Retryable."},
-		{"network_error", "TCP/TLS failure reaching the API. Retryable."},
-		{"INTERNAL_ERROR", "API returned 5xx. Retryable."},
-		{"invalid_response", "A 2xx answer whose body is not JSON (a proxy or captive portal page). Not retryable."},
-	}
-	return append(base, extra...)
-}
-
-func documentErrors(extra ...errorRow) []errorRow {
-	base := []errorRow{
-		{"DOCUMENT_NOT_FOUND", "No stored document matches the supplied id."},
-		{"DOCUMENT_GONE", "The document was deleted or has expired."},
-		{"INVALID_API_KEY", "The API key is malformed or revoked."},
-		{"INTERNAL_ERROR", "API returned 5xx. Retryable."},
-	}
-	return append(base, extra...)
-}
-
-// verifyErrors is the error list of the Documents.Verify family: the route
-// has no document id, so no not-found or gone codes.
-func verifyErrors(extra ...errorRow) []errorRow {
-	return append(extra,
-		errorRow{"MISSING_API_KEY", "No API key in the request."},
-		errorRow{"INVALID_API_KEY", "The API key is malformed or revoked."},
-		errorRow{"timeout", "Per-request deadline exceeded. Retryable."},
-		errorRow{"network_error", "TCP/TLS failure reaching the API. Retryable."},
-		errorRow{"INTERNAL_ERROR", "API returned 5xx. Retryable."},
-		invalidResponseRow)
-}
-
-// invalidResponseRow is the error of the methods that expect a JSON answer.
-var invalidResponseRow = errorRow{"invalid_response", "A 2xx answer whose body is not JSON (a proxy or captive portal page). Not retryable."}
-
-// downloadFailedRow is the error of the methods that download the PDF.
-var downloadFailedRow = errorRow{"DOWNLOAD_FAILED", "Presigned URL fetch failed, or outlasted the timeout (`Failed to download PDF: timeout`). Not retryable."}
-
-var methodTargets = []methodTarget{
-	{
-		slug: "render-pdf", displayName: "Render.PDF",
-		receiver: "Render", method: "PDF",
-		exampleDir: "render-pdf",
-		errorCodes: defaultErrors(downloadFailedRow),
-	},
-	{
-		slug: "render-pdf-stream", displayName: "Render.PDFStream",
-		receiver: "Render", method: "PDFStream",
-		exampleDir: "render-pdf-stream",
-		errorCodes: defaultErrors(downloadFailedRow),
-	},
-	{
-		slug: "render-document", displayName: "Render.Document",
-		receiver: "Render", method: "Document",
-		exampleDir: "render-document",
-		errorCodes: defaultErrors(errorRow{"PROJECT_REQUIRED_FOR_DOCUMENT", "RenderInput.Project is empty (`project is required`), checked before any request."}),
-	},
-	{
-		slug: "documents-get", displayName: "Documents.Get",
-		receiver: "Documents", method: "Get",
-		exampleDir: "documents-get",
-		errorCodes: documentErrors(invalidResponseRow),
-	},
-	{
-		slug: "documents-preview", displayName: "Documents.Preview",
-		receiver: "Documents", method: "Preview",
-		exampleDir: "documents-preview",
-		errorCodes: documentErrors(),
-	},
-	{
-		slug: "documents-thumbnails", displayName: "Documents.Thumbnails",
-		receiver: "Documents", method: "Thumbnails",
-		exampleDir: "documents-thumbnails",
-		errorCodes: append(documentErrors(invalidResponseRow),
-			errorRow{"VALIDATION_ERROR", "A ThumbnailOptions value is out of range (width 50-2000, quality 1-100)."},
-			errorRow{"THUMBNAILS_NOT_AVAILABLE", "The organization's plan does not include thumbnails."}),
-	},
-	{
-		slug: "documents-delete", displayName: "Documents.Delete",
-		receiver: "Documents", method: "Delete",
-		exampleDir: "documents-delete",
-		// No DOCUMENT_GONE: deleting an already-deleted document answers 204.
-		errorCodes: []errorRow{
-			{"DOCUMENT_NOT_FOUND", "No stored document matches the supplied id."},
-			{"ENVIRONMENT_PROTECTED", "The environment is protected: this key may not delete its documents."},
-			{"INVALID_API_KEY", "The API key is malformed or revoked."},
-			{"INTERNAL_ERROR", "API returned 5xx. Retryable."},
-		},
-	},
-	{
-		slug: "documents-proof", displayName: "Documents.Proof",
-		receiver: "Documents", method: "Proof",
-		exampleDir: "documents-proof",
-		// No DOCUMENT_GONE: the proof also answers for a deleted or expired document.
-		errorCodes: []errorRow{
-			{"DOCUMENT_NOT_FOUND", "No stored document matches the supplied id."},
-			{"PROOF_NOT_AVAILABLE", "The document has no recorded hash, so there is nothing to prove (404). Not retryable."},
-			{"PROOF_SIGNING_UNAVAILABLE", "Poli Page cannot sign the proof right now (503). Retryable."},
-			{"VALIDATION_ERROR", "The document id failed validation."},
-			{"MISSING_API_KEY", "No API key in the request."},
-			{"INVALID_API_KEY", "The API key is malformed or revoked."},
-			{"FORBIDDEN", "The key does not have access to the document."},
-			{"timeout", "Per-request deadline exceeded. Retryable."},
-			{"network_error", "TCP/TLS failure reaching the API. Retryable."},
-			{"INTERNAL_ERROR", "API returned 5xx. Retryable."},
-			invalidResponseRow,
-		},
-	},
-	{
-		slug: "documents-verify", displayName: "Documents.Verify",
-		receiver: "Documents", method: "Verify",
-		exampleDir: "documents-verify",
-		errorCodes: verifyErrors(errorRow{"VALIDATION_ERROR", "The hash is not 64 lowercase hex characters; the SDK sends it as given."}),
-	},
-	{
-		slug: "documents-verify-bytes", displayName: "Documents.VerifyBytes",
-		receiver: "Documents", method: "VerifyBytes",
-		exampleDir: "documents-verify",
-		errorCodes: verifyErrors(errorRow{"VALIDATION_ERROR", "The API rejected the hash."}),
-	},
-	{
-		slug: "documents-verify-file", displayName: "Documents.VerifyFile",
-		receiver: "Documents", method: "VerifyFile",
-		exampleDir: "documents-verify",
-		errorCodes: verifyErrors(
-			errorRow{"io_error", "The file could not be read: missing, a directory or other non-regular file, or unreadable (`Failed to read file: <path>: <reason>`, the os error is the Cause). No request is sent. Not retryable."},
-			errorRow{"VALIDATION_ERROR", "The API rejected the hash."}),
-	},
-	{
-		slug: "render-to-file", displayName: "RenderToFile",
-		receiver: "", method: "RenderToFile",
-		exampleDir: "render-to-file",
-		errorCodes: append(defaultErrors(downloadFailedRow),
-			errorRow{"io_error", "The file could not be written, or the existing target is read-only or not a regular file (`Failed to write PDF: <path>: <reason>`); the target is left untouched. Not retryable."}),
-	},
-}
-
-// ---------------------------------------------------------------------------
 // Page renderers
 // ---------------------------------------------------------------------------
 
-func renderClientPage(pkgs map[string]*pkgInfo) string {
-	polipage := pkgs[""].docPkg
-	var lede string
-	if t := findType(polipage, "Client"); t != nil {
+func renderClientPage(m *model) string {
+	var lede, sig string
+	if t := findType(m.pkg, "Client"); t != nil {
 		lede = cleanDoc(t.Doc)
-	}
-	if lede == "" {
-		lede = "Client is the Poli Page SDK entry point. Construct one via NewClient and reuse it for the lifetime of the process."
-	}
-	// Signature of NewClient.
-	sig := "func NewClient(opts ...option.RequestOption) *Client"
-	if fn := findFunc(polipage, "", "NewClient"); fn != nil {
-		s := renderFuncSignature(fn)
-		if s != "" {
-			sig = s
+		for _, f := range t.Funcs { // go/doc files a constructor under its type
+			if f.Name == "NewClient" {
+				sig = renderFuncSignature(f)
+			}
 		}
+	}
+
+	var namespaces []string
+	links := map[string][]string{}
+	var functions strings.Builder
+	for _, target := range m.methods {
+		if target.namespace == "" {
+			functions.WriteString("- [`" + target.name + "`](./methods/" + target.slug + "/): " + firstSentence(cleanDoc(target.fn.Doc)) + "\n")
+			continue
+		}
+		if !slices.Contains(namespaces, target.namespace) {
+			namespaces = append(namespaces, target.namespace)
+		}
+		links[target.namespace] = append(links[target.namespace], "[`"+target.fn.Name+"`](./methods/"+target.slug+"/)")
+	}
+	var list strings.Builder
+	for _, namespace := range namespaces {
+		list.WriteString("- `client." + namespace + "`: " + strings.Join(links[namespace], ", ") + "\n")
 	}
 
 	return `---
@@ -542,13 +889,10 @@ import MethodSignature from '@preset/components/MethodSignature.astro';
 
 ## Namespaces
 
-The client exposes two namespaces:
+` + list.String() + `
+## Functions
 
-- [` + "`Render`" + `](./methods/render-pdf/) — render PDFs (in-memory bytes, streaming, or stored documents).
-- [` + "`Documents`" + `](./methods/documents-get/): fetch, preview, thumbnail, delete or prove the integrity of stored documents.
-
-The top-level helper [` + "`RenderToFile`" + `](./methods/render-to-file/) is a thin convenience over ` + "`Render.PDFStream`" + ` that writes directly to disk.
-
+` + functions.String() + `
 ## See also
 - [Types](../types/)
 - [Errors](../errors/)
@@ -556,48 +900,35 @@ The top-level helper [` + "`RenderToFile`" + `](./methods/render-to-file/) is a 
 `
 }
 
-func renderMethodPage(m methodTarget, pkgs map[string]*pkgInfo, example string) string {
-	polipage := pkgs[""].docPkg
-	fn := findFunc(polipage, m.receiver, m.method)
-	var (
-		signature string
-		summary   string
-	)
-	if fn != nil {
-		signature = renderFuncSignature(fn)
-		summary = cleanDoc(fn.Doc)
+func renderMethodPage(m method, example string) string {
+	lede := cleanDoc(m.fn.Doc)
+	if lede == "" {
+		lede = m.name + " method."
 	}
-	if signature == "" {
-		signature = m.displayName + "(...)"
-	}
-	if summary == "" {
-		summary = m.displayName + " method."
-	}
-	lede := summary
-	description := escapeFrontmatter(firstSentence(summary))
-	if description == "" {
-		description = m.displayName + " method."
-	}
-
-	paramsBlock := renderParamsBlock(fn)
-	returnsBlock := renderReturnsBlock(fn)
-	errorsBlock := renderErrorsBlock(m.errorCodes)
 
 	return `---
-title: ` + m.displayName + `
-description: "` + description + `"
+title: ` + m.name + `
+description: "` + escapeFrontmatter(firstSentence(lede)) + `"
 sidebar:
-  label: ` + m.displayName + `
+  label: ` + m.name + `
 ---
 
 import MethodSignature from '@preset/components/MethodSignature.astro';
 import ParamsTable from '@preset/components/ParamsTable.astro';
 import ErrorTable from '@preset/components/ErrorTable.astro';
 
-<MethodSignature lang="go" code={` + "`" + signature + "`" + `} />
+<MethodSignature lang="go" code={` + "`" + renderFuncSignature(m.fn) + "`" + `} />
 
 ` + lede + `
-` + paramsBlock + returnsBlock + errorsBlock + `
+
+## Parameters
+
+<ParamsTable params={` + jsonText(m.params) + `} />
+` + renderReturnsBlock(m.fn) + `
+## Errors
+
+<ErrorTable errors={` + jsonText(m.errors) + `} />
+
 ## Example
 
 ` + "```go\n" + strings.TrimRight(example, "\n") + "\n```" + `
@@ -608,41 +939,11 @@ import ErrorTable from '@preset/components/ErrorTable.astro';
 `
 }
 
-type paramRow struct {
-	Name        string `json:"name"`
-	Type        string `json:"type"`
-	Required    bool   `json:"required"`
-	Description string `json:"description"`
-}
-
-func renderParamsBlock(fn *doc.Func) string {
-	if fn == nil || fn.Decl == nil || fn.Decl.Type.Params == nil {
-		return ""
-	}
-	rows := []paramRow{}
-	for _, f := range fn.Decl.Type.Params.List {
-		typeStr := formatExpr(f.Type)
-		_, isVariadic := f.Type.(*ast.Ellipsis)
-		required := !isVariadic
-		for _, n := range f.Names {
-			rows = append(rows, paramRow{
-				Name:        n.Name,
-				Type:        typeStr,
-				Required:    required,
-				Description: "(no description)",
-			})
-		}
-		if len(f.Names) == 0 {
-			rows = append(rows, paramRow{
-				Name: "_", Type: typeStr, Required: required, Description: "(no description)",
-			})
-		}
-	}
-	if len(rows) == 0 {
-		return ""
-	}
-	b, _ := json.Marshal(rows)
-	return "\n## Parameters\n\n<ParamsTable params={" + string(b) + "} />\n"
+// jsonText is rows as the JavaScript literal of a component's prop.
+func jsonText(rows any) string {
+	b, err := json.Marshal(rows)
+	must(err)
+	return string(b)
 }
 
 func renderReturnsBlock(fn *doc.Func) string {
@@ -659,52 +960,11 @@ func renderReturnsBlock(fn *doc.Func) string {
 	return "\n## Returns\n\n`" + strings.Join(parts, ", ") + "`\n"
 }
 
-func renderErrorsBlock(rows []errorRow) string {
-	if len(rows) == 0 {
-		return ""
-	}
-	type out struct {
-		Code string `json:"code"`
-		When string `json:"when"`
-	}
-	jsonRows := make([]out, 0, len(rows))
-	for _, r := range rows {
-		jsonRows = append(jsonRows, out{Code: r.code, When: r.when})
-	}
-	b, _ := json.Marshal(jsonRows)
-	return "\n## Errors\n\n<ErrorTable errors={" + string(b) + "} />\n"
-}
-
 // ---------------------------------------------------------------------------
 // Types page
 // ---------------------------------------------------------------------------
 
-var publicTypes = []string{
-	"Client",
-	"Render",
-	"Documents",
-	"RenderInput",
-	"DocumentPreviewResult",
-	"DocumentDescriptor",
-	"DocumentProofResult",
-	"DocumentProof",
-	"DocumentProofDocument",
-	"DocumentProofHashes",
-	"VerifyResult",
-	"IntegrityMatch",
-	"Thumbnail",
-	"ThumbnailOptions",
-	"RenderMetadata",
-	"PageFormat",
-	"Orientation",
-	"ThumbnailFormat",
-	"RetryEvent",
-	"Error",
-}
-
-func renderTypesPage(pkgs map[string]*pkgInfo) string {
-	polipage := pkgs[""].docPkg
-
+func renderTypesPage(m *model) string {
 	var sb strings.Builder
 	sb.WriteString(`---
 title: Types
@@ -721,12 +981,11 @@ The Go SDK exposes the types below. Import any of them from the top-level ` + "`
 	sb.WriteString(")\n")
 	sb.WriteString("```\n\n")
 
-	for _, name := range publicTypes {
-		t := findType(polipage, name)
-		if t == nil {
+	for _, t := range m.pkg.Types {
+		if !ast.IsExported(t.Name) {
 			continue
 		}
-		sb.WriteString("### `" + name + "`\n\n")
+		sb.WriteString("### `" + t.Name + "`\n\n")
 		doc := cleanDoc(t.Doc)
 		if doc == "" {
 			doc = "_(See the source for the full definition.)_"
@@ -737,8 +996,7 @@ The Go SDK exposes the types below. Import any of them from the top-level ` + "`
 	// Functional options from the option package.
 	sb.WriteString("## Functional options\n\n")
 	sb.WriteString("Options live in the `option` subpackage and produce `option.RequestOption` values.\n\n")
-	optPkg := pkgs["option"].docPkg
-	for _, f := range optPkg.Funcs {
+	for _, f := range m.optionPkg.Funcs {
 		if !ast.IsExported(f.Name) {
 			continue
 		}
@@ -752,113 +1010,25 @@ The Go SDK exposes the types below. Import any of them from the top-level ` + "`
 // Errors page
 // ---------------------------------------------------------------------------
 
-func renderErrorsPage() string {
-	type row struct {
-		Code string `json:"code"`
-		When string `json:"when"`
-	}
-	sdkInternal := []row{
-		{"invalid_options", "Constructor options are missing or malformed (`apiKey is required`)."},
-		{"network_error", "TCP/TLS-level failure reaching the API (`Network request failed`; the net/http error is the Cause). Retryable."},
-		{"timeout", "The request did not complete within the configured WithTimeout (`Request timed out after <ms>ms`). Retryable."},
-		{"aborted", "Caller context was cancelled, also during the PDF download (`Request was aborted`). Not retryable."},
-		{"invalid_response", "A 2xx API answer whose body is not JSON, usually a proxy or captive portal page (`Invalid response: HTTP <status> body is not JSON`, real 2xx status kept; ToPayload answers 502). Not retryable."},
-		{"io_error", "RenderToFile could not write the file, or the existing target is read-only or not a regular file (`Failed to write PDF: <path>: <reason>`, the os error is the Cause); the target is left untouched. Documents.VerifyFile could not read its file: missing, a directory or other non-regular file, or unreadable (`Failed to read file: <path>: <reason>`), and no request is sent. Not retryable."},
-		{"DOWNLOAD_FAILED", "Fetching a presigned PDF URL failed: `Failed to download PDF: HTTP <status>` with the storage status, `Failed to download PDF: network error` without one (also when the connection drops while the body is read), or `Failed to download PDF: timeout` when the download outlasted the timeout. Never retryable, whatever the storage status."},
-	}
-	apiAuth := []row{
-		{"MISSING_API_KEY", "No API key in the request."},
-		{"INVALID_API_KEY", "The API key is malformed, revoked, or its environment or service account is deleted or disabled."},
-		{"API_KEY_EXPIRED", "The key's expiry has passed. Create a new key in the dashboard and update POLI_PAGE_API_KEY. Not retried."},
-	}
-	apiBilling := []row{
-		{"FORBIDDEN", "The key does not have access to the requested resource."},
-		{"PROJECT_OUT_OF_SCOPE", "The key is restricted to other projects than the one rendered. Use a key that includes the project. Not retried."},
-		{"PROJECT_ROLE_REQUIRED", "Your role on this restricted project is too low (the body names requiredRole). Ask a maintainer of the project, or an owner or admin, for it. Not retried."},
-		{"PROJECT_ACCESS_REQUIRES_PRO", "Project-level access needs the Pro plan or above. Not retried."},
-		{"ENVIRONMENT_PROTECTED", "The environment is protected: this key may not delete its documents (a service key may)."},
-		{"ORGANIZATION_PAYMENT_GRACE", "Organization billing is past due; the organization is read-only."},
-		{"ORGANIZATION_CANCELLED", "The organization has been cancelled."},
-		{"ORGANIZATION_PURGED", "The organization has been purged."},
-		{"THUMBNAILS_NOT_AVAILABLE", "The organization's plan does not include thumbnails."},
-	}
-	apiNotFound := []row{
-		{"NOT_FOUND", "The requested resource does not exist."},
-		{"PROJECT_NOT_FOUND", "No project matches the supplied slug."},
-		{"PROJECT_NOT_IN_ENVIRONMENT", "The project is not published in the key's environment."},
-		{"TEMPLATE_NOT_FOUND", "No template matches the supplied slug in the published project."},
-		{"DOCUMENT_NOT_FOUND", "No stored document matches the supplied id."},
-		{"DOCUMENT_GONE", "The document was deleted or has expired."},
-		{"PROOF_NOT_AVAILABLE", "Documents.Proof: the document has no recorded hash, so there is nothing to prove (404). Not retryable."},
-	}
-	apiValidation := []row{
-		{"VALIDATION_ERROR", "The request body failed validation (unknown field, bad value)."},
-		{"MISSING_DATA", "Request body lacks the required Data field."},
-		{"MISSING_TEMPLATE_SLUG", "Template slug is missing."},
-		{"PROJECT_REQUIRED_FOR_DOCUMENT", "RenderInput.Project is empty (`project is required`), checked before any request."},
-		{"ENVIRONMENT_MISMATCH", "The resource belongs to another environment than the key's."},
-		{"TEMPLATE_ERROR", "The template failed to render with the supplied data."},
-		{"TEMPLATE_UNSAFE", "The template, a partial or an SVG asset holds script or another injection attempt (400); `Message` (the API's `detail`) names the first construct found. Not retryable: fix the template."},
-		{"EMPTY_DOCUMENT", "The render produced no pages."},
-		{"RENDER_BODY_TOO_LARGE", "The request body exceeds the render size limit."},
-		{"DOCUMENT_TOO_LARGE", "The document exceeds the engine's size or complexity limit."},
-	}
-	apiRate := []row{
-		{"QUOTA_EXCEEDED", "Monthly quota reached (429). Not retryable: it lasts until the monthly reset."},
-		{"OVERAGE_CAP_EXCEEDED", "Overage cap reached (429). Not retryable: it lasts until the monthly reset."},
-		{"RATE_LIMIT_EXCEEDED", "Too many requests. Retryable."},
-	}
-	apiServer := []row{
-		{"INTERNAL_ERROR", "The API returned 5xx, or an error answer whose body is not JSON (message `HTTP <status>`, real status kept). Retryable."},
-		{"PUBLISH_IN_PROGRESS", "A publish locks the project in the key's environment. Retryable after Retry-After."},
-		{"ORGANIZATION_MIGRATING", "The organization is being migrated. Retryable."},
-		{"STORAGE_ACCESS_DENIED", "The organization's own storage bucket refuses access (502). Not retryable: restore the bucket role, then call again."},
-		{"RENDER_TIMEOUT", "The render did not finish in time. Retryable."},
-		{"PROOF_SIGNING_UNAVAILABLE", "Documents.Proof: Poli Page cannot sign the proof right now (503). Retryable."},
-	}
-
-	j := func(rows []row) string {
-		b, _ := json.Marshal(rows)
-		return string(b)
-	}
-
-	return `---
+func renderErrorsPage(m *model) string {
+	var sb strings.Builder
+	sb.WriteString(`---
 title: Errors
 description: All error codes returned by the SDK, grouped by source.
 ---
 
 import ErrorTable from '@preset/components/ErrorTable.astro';
 
-Every failure returned by the SDK is a ` + "`*polipage.Error`" + ` with a ` + "`Code`" + `. SDK-internal codes are lowercase; codes from the API are uppercase.
+Every failure returned by the SDK is a ` + "`*polipage.Error`" + ` with a ` + "`Code`" + `. SDK-internal codes are lowercase; codes from the API are uppercase, listed below by HTTP status.
 
 ## SDK-internal
 
-<ErrorTable errors={` + j(sdkInternal) + `} />
-
-## Authentication
-
-<ErrorTable errors={` + j(apiAuth) + `} />
-
-## Billing and lifecycle
-
-<ErrorTable errors={` + j(apiBilling) + `} />
-
-## Not found
-
-<ErrorTable errors={` + j(apiNotFound) + `} />
-
-## Validation
-
-<ErrorTable errors={` + j(apiValidation) + `} />
-
-## Rate and quota
-
-<ErrorTable errors={` + j(apiRate) + `} />
-
-## Server
-
-<ErrorTable errors={` + j(apiServer) + `} />
-`
+<ErrorTable errors={` + jsonText(m.sdkErrors) + `} />
+`)
+	for _, status := range slices.Sorted(maps.Keys(m.apiErrors)) {
+		fmt.Fprintf(&sb, "\n## %d %s\n\n<ErrorTable errors={%s} />\n", status, http.StatusText(status), jsonText(m.apiErrors[status]))
+	}
+	return sb.String()
 }
 
 // ---------------------------------------------------------------------------
@@ -896,37 +1066,25 @@ The SDK has no third-party dependencies. It uses only the Go standard library �
 // _meta.json
 // ---------------------------------------------------------------------------
 
-func buildMetaSidecar() any {
-	type method struct {
+func buildMetaSidecar(m *model) any {
+	type entry struct {
 		Slug string `json:"slug"`
 		Name string `json:"name"`
 	}
-	methods := make([]method, 0, len(methodTargets))
-	for _, m := range methodTargets {
-		methods = append(methods, method{Slug: m.slug, Name: m.displayName})
+	methods := make([]entry, 0, len(m.methods))
+	for _, target := range m.methods {
+		methods = append(methods, entry{Slug: target.slug, Name: target.name})
 	}
 	type errCode struct {
 		Code string `json:"code"`
 	}
-	codes := []string{
-		"invalid_options", "network_error", "timeout", "aborted",
-		"invalid_response", "io_error", "DOWNLOAD_FAILED",
-		"MISSING_API_KEY", "INVALID_API_KEY", "API_KEY_EXPIRED",
-		"FORBIDDEN", "PROJECT_OUT_OF_SCOPE", "PROJECT_ROLE_REQUIRED", "PROJECT_ACCESS_REQUIRES_PRO", "ENVIRONMENT_PROTECTED", "ORGANIZATION_PAYMENT_GRACE",
-		"ORGANIZATION_CANCELLED", "ORGANIZATION_PURGED", "THUMBNAILS_NOT_AVAILABLE",
-		"NOT_FOUND", "PROJECT_NOT_FOUND", "PROJECT_NOT_IN_ENVIRONMENT", "TEMPLATE_NOT_FOUND",
-		"DOCUMENT_NOT_FOUND", "DOCUMENT_GONE",
-		"VALIDATION_ERROR", "MISSING_DATA", "MISSING_TEMPLATE_SLUG", "PROJECT_REQUIRED_FOR_DOCUMENT",
-		"ENVIRONMENT_MISMATCH", "TEMPLATE_ERROR", "TEMPLATE_UNSAFE", "EMPTY_DOCUMENT",
-		"RENDER_BODY_TOO_LARGE", "DOCUMENT_TOO_LARGE",
-		"QUOTA_EXCEEDED", "OVERAGE_CAP_EXCEEDED", "RATE_LIMIT_EXCEEDED",
-		"INTERNAL_ERROR", "PUBLISH_IN_PROGRESS", "ORGANIZATION_MIGRATING",
-		"STORAGE_ACCESS_DENIED", "RENDER_TIMEOUT",
-		"PROOF_NOT_AVAILABLE", "PROOF_SIGNING_UNAVAILABLE",
+	rows := slices.Clone(m.sdkErrors)
+	for _, status := range slices.Sorted(maps.Keys(m.apiErrors)) {
+		rows = append(rows, m.apiErrors[status]...)
 	}
-	errs := make([]errCode, 0, len(codes))
-	for _, c := range codes {
-		errs = append(errs, errCode{Code: c})
+	errs := make([]errCode, 0, len(rows))
+	for _, row := range rows {
+		errs = append(errs, errCode{Code: row.Code})
 	}
 	return map[string]any{
 		"language": "go",
