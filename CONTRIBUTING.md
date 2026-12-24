@@ -95,7 +95,7 @@ pass, the workflow creates the GitHub Release for the tag, with the
 5. Run the pre-flight verification locally (`scripts/release.sh --dry-run vX.Y.Z`
    does all of it, with the contract version CI pins, and refuses a tag
    whose major.minor differs from that contract's, or one that removes a
-   public symbol without a major bump, see
+   public symbol without a major bump (before 1.0, a minor one), see
    `scripts/check-contract-version.sh`):
    ```bash
    go vet ./...

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -37,6 +39,17 @@ type Reader interface {
 	Close()
 }
 `,
+}
+
+// TestMain drops the GIT_* variables: they would point the tests' git commands,
+// the tool's and the script's at the real repository.
+func TestMain(m *testing.M) {
+	for _, variable := range os.Environ() {
+		if name, _, _ := strings.Cut(variable, "="); strings.HasPrefix(name, "GIT_") {
+			_ = os.Unsetenv(name)
+		}
+	}
+	os.Exit(m.Run())
 }
 
 type edit struct{ file, old, new string }
@@ -90,6 +103,21 @@ func TestRemovedSinceFails(t *testing.T) {
 				t.Errorf("removed = %q, want an error", got)
 			}
 		})
+	}
+}
+
+// A git hook, like the pre-push one that runs `go test`, exports GIT_DIR. The
+// tests' git commands must not write there.
+func TestGitHookEnvironmentIsIgnored(t *testing.T) {
+	hooked := filepath.Join(t.TempDir(), "hooked.git")
+	cmd := exec.Command(os.Args[0], "-test.v", "-test.run=^TestRemovedSinceFails$/^an_unknown_ref$") //nolint:gosec // G204: this test binary
+	cmd.Env = append(os.Environ(), "GIT_DIR="+hooked)
+	out, err := cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "--- PASS: TestRemovedSinceFails/an_unknown_ref") {
+		t.Fatalf("the test run failed: %v\n%s", err, out)
+	}
+	if _, err := os.Stat(hooked); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the tests wrote to GIT_DIR: %v", err)
 	}
 }
 

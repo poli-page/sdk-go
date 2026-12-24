@@ -44,7 +44,7 @@ func removedSince(ref string) ([]string, error) {
 		return nil, err
 	}
 	defer func() { _ = os.RemoveAll(released) }()
-	if _, err := output(released, archive, "tar", "-x"); err != nil {
+	if _, err := output(released, archive, "tar", "-xf", "-"); err != nil {
 		return nil, err
 	}
 	before, err := publicSymbols(released)
