@@ -11,7 +11,8 @@ const (
 	ErrCodeInvalidOptions = "invalid_options"
 	// ErrCodeNetworkError marks DNS / connection / TLS failures. Retryable.
 	ErrCodeNetworkError = "network_error"
-	// ErrCodeTimeout marks a per-request deadline being exceeded. Retryable.
+	// ErrCodeTimeout marks a per-request deadline being exceeded. Retryable, but
+	// the SDK itself never retries the caller's own context deadline.
 	ErrCodeTimeout = "timeout"
 	// ErrCodeAborted marks caller-initiated cancellation (a canceled
 	// context.Context). Never retryable.
@@ -27,8 +28,9 @@ const (
 	// error is wrapped in Cause. Usually a proxy or captive portal between
 	// the SDK and the API. Never retried.
 	ErrCodeInvalidResponse = "invalid_response"
-	// ErrCodeInternalError marks an API 5xx, or an error answer whose body is not
-	// JSON (message "HTTP <status>", real status kept). Retryable.
+	// ErrCodeInternalError marks an API 5xx, an error answer whose body is not
+	// JSON (message "HTTP <status>", real status kept), or a 2xx body the SDK
+	// could not read or decode. Retryable on a 5xx or a 429 only.
 	ErrCodeInternalError = "INTERNAL_ERROR"
 	// ErrCodeIOError marks a file [RenderToFile] could not write (creating
 	// the parent directory, the temporary file, writing it or renaming it
