@@ -21,6 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   any value a newer API adds, returned as is; empty when the API predates
   0.26. The SDK never compares `DeleteAfter` with its own clock: a deleted
   document is the API's `410 DOCUMENT_GONE`.
+- `DocumentDescriptor.Diagnostics` (`[]Diagnostic`): what the render did
+  silently. Each `Diagnostic` has a `Kind` (`"clipped"`, `"missing-asset"`,
+  `"dropped-font"`, or any value a newer API adds, returned as is), a
+  `Message`, and an `ElementID` or a `Path` when the API sends one. Nil when
+  the response has no `diagnostics`.
 - `ErrCodeOrganizationDeletionScheduled` and `ErrCodeAccountDeletionScheduled`
   (401), `ErrCodeEnvironmentNotFound` (404), `ErrCodeStorageError` and
   `ErrCodeTemplateHTMLMissing` (500, retried).

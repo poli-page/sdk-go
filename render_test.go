@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -158,6 +159,74 @@ func TestRender_Document_decodesAnyEnvironmentName(t *testing.T) {
 	}
 	if doc.Environment != "staging" {
 		t.Errorf("Environment = %q, want staging", doc.Environment)
+	}
+}
+
+func TestRender_Document_decodesDiagnostics(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		// sent is the response's "diagnostics", and what the descriptor
+		// writes back; "" is a response, and a JSON form, without the field.
+		sent string
+		want []polipage.Diagnostic
+	}{
+		{name: "empty list", sent: `[]`, want: []polipage.Diagnostic{}},
+		{
+			name: "clipped",
+			sent: `[{"kind":"clipped","message":"Content was clipped.","elementId":"total"}]`,
+			want: []polipage.Diagnostic{{Kind: "clipped", Message: "Content was clipped.", ElementID: "total"}},
+		},
+		{
+			name: "missing asset",
+			sent: `[{"kind":"missing-asset","message":"Asset not found.","path":"images/logo.png"}]`,
+			want: []polipage.Diagnostic{{Kind: "missing-asset", Message: "Asset not found.", Path: "images/logo.png"}},
+		},
+		{
+			name: "dropped font",
+			sent: `[{"kind":"dropped-font","message":"Font was dropped.","path":"fonts/brand.woff2"}]`,
+			want: []polipage.Diagnostic{{Kind: "dropped-font", Message: "Font was dropped.", Path: "fonts/brand.woff2"}},
+		},
+		{
+			name: "unknown kind",
+			sent: `[{"kind":"a-newer-kind","message":"Something else happened."}]`,
+			want: []polipage.Diagnostic{{Kind: "a-newer-kind", Message: "Something else happened."}},
+		},
+		{name: "no field"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			response := canonicalDescriptorJSON()
+			if tc.sent != "" {
+				response = strings.Replace(response, `{`, `{"diagnostics":`+tc.sent+`,`, 1)
+			}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, response)
+			}))
+			defer server.Close()
+
+			doc, err := newTestClient(t, server).Render.Document(context.Background(), minimalInput())
+			if err != nil {
+				t.Fatalf("Document err = %v", err)
+			}
+			if !reflect.DeepEqual(doc.Diagnostics, tc.want) {
+				t.Errorf("Diagnostics = %#v, want %#v", doc.Diagnostics, tc.want)
+			}
+
+			raw, err := json.Marshal(doc)
+			if err != nil {
+				t.Fatalf("Marshal err = %v", err)
+			}
+			var written map[string]json.RawMessage
+			if err := json.Unmarshal(raw, &written); err != nil {
+				t.Fatalf("descriptor %s is not a JSON object: %v", raw, err)
+			}
+			if got := string(written["diagnostics"]); got != tc.sent {
+				t.Errorf("written diagnostics = %q, want %q", got, tc.sent)
+			}
+		})
 	}
 }
 

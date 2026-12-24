@@ -42,6 +42,8 @@ When you want the PDF to live on Poli Page's servers (for later download, previe
 
 `Storage` tells how the document is kept (`"ephemeral"`, `"permanent"`, or a value a newer API adds, returned as is). An ephemeral document is deleted at `DeleteAfter` (ISO 8601; nil for a document kept until you delete it), so an application that needs the PDF downloads it right after the render. The SDK does not compare `DeleteAfter` with its own clock: a document already gone returns the API's `410 DOCUMENT_GONE` error.
 
+`Diagnostics` lists what the render did silently. Each entry has a `Kind` and a `Message`: `"clipped"` comes with the `ElementID`, `"missing-asset"` and `"dropped-font"` with the `Path`, and a kind a newer API adds is returned as is. The list is empty when the API reported nothing, and nil when the response has no such field (`Documents.Get`, or an older API).
+
 ## Example
 
 <Snippet code={example} />
