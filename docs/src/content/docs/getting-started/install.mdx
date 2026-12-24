@@ -14,6 +14,8 @@ The Poli Page Go SDK ships as the Go module `github.com/poli-page/sdk-go`. It re
 go get github.com/poli-page/sdk-go@latest
 ```
 
+To use what is on `main` before it is released, install a commit: `go get github.com/poli-page/sdk-go@<commit>`. `go.mod` records it as a pseudo-version, numbered after the last tag, and the SDK reports the version it will be released as in its `User-Agent`.
+
 The constructor lives in the top-level `polipage` package; functional options live in the `option` subpackage.
 
 ## Go version

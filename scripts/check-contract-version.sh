@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 # scripts/check-contract-version.sh — the release's major.minor must be the
-# pinned API contract's.
+# pinned API contract's, and removing a public symbol needs a major bump.
 #
-# Usage: scripts/check-contract-version.sh vX.Y.Z   (or X.Y.Z, or a prerelease)
+# Usage: scripts/check-contract-version.sh [vX.Y.Z]   (or X.Y.Z, or a prerelease;
+# without it, internal/version.Version)
+#
+# The public symbols of the last release, the highest stable tag of `origin`
+# below this one, must all still exist (internal/apisymbols lists the missing
+# ones), unless this release bumps the major, or before 1.0 the minor.
 #
 # The SDK shares its major.minor with the Poli Page API, so a release X.Y.z
 # must pass the API contract X.Y. This reads the contract commit pinned in
@@ -20,12 +25,38 @@ REMOTE="${API_CONTRACT_REMOTE:-https://github.com/poli-page/api-contract.git}"
 
 fail() { echo "check-contract-version: $1" >&2; exit 1; }
 
-[ "$#" -eq 1 ] || fail "usage: $(basename "$0") vX.Y.Z"
+[ "$#" -le 1 ] || fail "usage: $(basename "$0") [vX.Y.Z]"
+[ "$#" -eq 1 ] || set -- "$(grep -oE '"[^"]*"' "$REPO_ROOT/internal/version/version.go" | tr -d '"')"
 version="${1#v}"
-if ! [[ "$version" =~ ^([0-9]+)\.([0-9]+)\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+if ! [[ "$version" =~ ^(([0-9]+)\.([0-9]+)\.[0-9]+)(-[0-9A-Za-z.-]+)?$ ]]; then
   fail "release version '$1' is not vX.Y.Z"
 fi
-release_minor="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"
+core="v${BASH_REMATCH[1]}"
+major="${BASH_REMATCH[2]}"
+minor="${BASH_REMATCH[3]}"
+release_minor="$major.$minor"
+
+released="$(git -C "$REPO_ROOT" ls-remote --tags --refs origin)" || fail "cannot list the tags of origin"
+previous="$(
+  { awk '{ sub(/^refs\/tags\//, "", $2); print $2 }' <<<"$released" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; echo "$core"; } \
+    | sort -u -V | awk -v core="$core" '$0 == core { print previous; exit } { previous = $0 }'
+)"
+[ -n "$previous" ] || fail "origin has no release below v$version to compare the public symbols with"
+# The Release workflow checks out the pushed tag alone.
+git -C "$REPO_ROOT" rev-parse -q --verify "refs/tags/$previous" >/dev/null \
+  || git -C "$REPO_ROOT" fetch --quiet origin "refs/tags/$previous:refs/tags/$previous" \
+  || fail "cannot fetch the tag $previous from origin"
+
+removed="$(cd "$REPO_ROOT" && go run ./internal/apisymbols "$previous")" \
+  || fail "cannot compare the public symbols with those of $previous"
+if [ -n "$removed" ]; then
+  IFS=. read -r previous_major previous_minor _ <<<"${previous#v}"
+  # Before 1.0 a breaking change bumps the minor (MIGRATION.md).
+  if ! ((major > previous_major || (major == 0 && minor > previous_minor))); then
+    fail "release v$version removes public symbols since $previous without a major bump (before 1.0, a minor one):"$'\n'"$removed"
+  fi
+  echo "public symbols removed since $previous, with a breaking version bump:"$'\n'"$removed"
+fi
 
 # The first line of api-contract.pin: "<40-hex commit> vX.Y.Z", read by every workflow that runs the contract.
 contract_sha="$(sed -n '1s/^\([0-9a-f]\{40\}\) v[0-9][0-9A-Za-z.-]*$/\1/p' "$REPO_ROOT/api-contract.pin" 2>/dev/null || true)"

@@ -43,6 +43,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The tests also run the contract's census, which fails on a missing or extra
   public method, param or error code.
 - The `ErrCode*` constants are declared in `error_codes.go`.
+- A commit of `main` reports the version it will be released as: the
+  `User-Agent` of this one says `0.29.0`.
+- `scripts/release.sh` and the Release workflow also refuse a release that
+  removes a public symbol of the last one without a major bump (before 1.0, a
+  minor bump).
 
 ## [0.19.0] - 2026-12-05
 

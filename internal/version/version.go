@@ -2,5 +2,6 @@
 // header by the transport layer.
 package version
 
-// Version is the current SDK release. Bumped manually on each release.
-const Version = "0.19.0"
+// Version is the release main builds toward: bumped with the first change after
+// a release, so that a commit install reports it too.
+const Version = "0.29.0"
