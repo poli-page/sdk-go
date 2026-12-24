@@ -56,6 +56,13 @@ the script and installs its grammars in a temporary virtualenv. `surface.map`
 names the files the census reads, so list every new non-test source file of the
 root package there. The API error codes live in `error_codes.go`.
 
+`TestContractDocs` generates the reference (`scripts/extract-api`, which takes
+the method, param and code names from `contract.json` and the texts from the doc
+comments) and runs the mirror's `check-consumer.py docs` at the pinned commit:
+every census method needs a page, an example and a line in the README, and every
+API code a place on the errors page. It needs Python and the network, and in a
+shallow clone it fetches the history of `HEAD` into a temporary repository.
+
 ## Integration tests
 
 Integration tests hit the API. They are gated behind a build tag and the

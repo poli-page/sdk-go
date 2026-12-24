@@ -45,15 +45,24 @@ type RenderMetadata = map[string]any
 // omitted from the wire.
 type RenderInput struct {
 	// Required.
-	Project  string         `json:"project"`
-	Template string         `json:"template"`
-	Data     map[string]any `json:"data"`
+
+	// Project is the slug of the project.
+	Project string `json:"project"`
+	// Template is the slug of the template in that project.
+	Template string `json:"template"`
+	// Data fills the template.
+	Data map[string]any `json:"data"`
 
 	// Optional — omitted from the wire when unset.
-	Format      PageFormat     `json:"format,omitempty"`
-	Orientation Orientation    `json:"orientation,omitempty"`
-	Locale      string         `json:"locale,omitempty"`
-	Metadata    RenderMetadata `json:"metadata,omitempty"`
+
+	// Format is the page format.
+	Format PageFormat `json:"format,omitempty"`
+	// Orientation is the page orientation.
+	Orientation Orientation `json:"orientation,omitempty"`
+	// Locale is the locale the template formats with.
+	Locale string `json:"locale,omitempty"`
+	// Metadata is stored with the document; its values are primitives.
+	Metadata RenderMetadata `json:"metadata,omitempty"`
 }
 
 // RetryEvent is delivered to the OnRetry hook before each retry sleep.

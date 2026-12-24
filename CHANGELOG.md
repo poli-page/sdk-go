@@ -43,6 +43,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The tests also run the contract's census, which fails on a missing or extra
   public method, param or error code.
 - The `ErrCode*` constants are declared in `error_codes.go`.
+- The reference pages take the method, param and code names from the census:
+  there are now pages for `Render.Preview` and `Auth.Whoami`, the errors page
+  lists every API code by HTTP status, the types page lists the `option`
+  constructors, and the tests run the contract's docs coverage check.
 - A commit of `main` reports the version it will be released as: the
   `User-Agent` of this one says `0.29.0`.
 - `scripts/release.sh` and the Release workflow also refuse a release that
