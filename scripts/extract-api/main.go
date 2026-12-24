@@ -26,7 +26,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"go/ast"
 	"go/doc"
@@ -44,6 +43,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/poli-page/sdk-go/internal/contractpin"
 )
 
 const (
@@ -156,8 +157,6 @@ type surfaceMap struct {
 	Params map[string]string   `json:"params"`
 }
 
-var pinPattern = regexp.MustCompile(`^([0-9a-f]{40}) v`)
-
 // readContract reads the file POLI_CONTRACT names, or else downloads the
 // contract.json of the commit api-contract.pin names.
 func readContract(repoRoot string) (*contract, error) {
@@ -179,15 +178,11 @@ func readContract(repoRoot string) (*contract, error) {
 }
 
 func downloadContract(repoRoot string) ([]byte, error) {
-	pin, err := os.ReadFile(filepath.Join(repoRoot, "api-contract.pin"))
+	commit, err := contractpin.Commit(repoRoot)
 	if err != nil {
 		return nil, err
 	}
-	commit := pinPattern.FindSubmatch(pin)
-	if commit == nil {
-		return nil, errors.New("api-contract.pin: the first line must be '<40-hex commit> vX.Y.Z'")
-	}
-	url := fmt.Sprintf("https://raw.githubusercontent.com/poli-page/api-contract/%s/contract.json", commit[1])
+	url := fmt.Sprintf("https://raw.githubusercontent.com/poli-page/api-contract/%s/contract.json", commit)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)

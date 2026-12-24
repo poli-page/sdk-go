@@ -49,6 +49,7 @@ import (
 	"time"
 
 	polipage "github.com/poli-page/sdk-go"
+	"github.com/poli-page/sdk-go/internal/contractpin"
 	"github.com/poli-page/sdk-go/option"
 )
 
@@ -1058,8 +1059,6 @@ func TestContractUnpassedCases(t *testing.T) {
 // censusFiles are the files of the mirror's census/ directory this SDK needs.
 var censusFiles = []string{"census.py", "queries/go.scm", "requirements.txt"}
 
-var pinPattern = regexp.MustCompile(`^([0-9a-f]{40}) v`)
-
 // censusTimeout bounds each download and each Python command; pip is the slowest. It stays
 // well under the 300 s the integration run gives the whole package.
 const censusTimeout = time.Minute
@@ -1192,7 +1191,8 @@ func TestContractDocs(t *testing.T) {
 	if strings.TrimSpace(runWith(t, nil, "git", "rev-parse", "--is-shallow-repository")) == "true" {
 		env = append(env, "GIT_DIR="+fullHistory(t))
 	}
-	runWith(t, env, basePython(t), script, "docs")
+	// The check reads git's output in the locale's encoding, which on Windows is not UTF-8.
+	runWith(t, append(env, "PYTHONUTF8=1"), basePython(t), script, "docs")
 }
 
 // fullHistory fetches the history and tags of HEAD into a repository of its own and returns
@@ -1248,15 +1248,11 @@ func installCensus(t *testing.T) (script, python string) {
 // contractPin is the api-contract commit api-contract.pin names.
 func contractPin(t *testing.T) string {
 	t.Helper()
-	pin, err := os.ReadFile("api-contract.pin")
+	commit, err := contractpin.Commit(".")
 	if err != nil {
 		t.Fatal(err)
 	}
-	commit := pinPattern.FindSubmatch(pin)
-	if commit == nil {
-		t.Fatal("api-contract.pin: the first line must be '<40-hex commit> vX.Y.Z'")
-	}
-	return string(commit[1])
+	return commit
 }
 
 // basePython finds a Python that can make a virtualenv: Windows has no python3, and its
