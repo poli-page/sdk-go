@@ -155,6 +155,25 @@ func TestErrorsPage(t *testing.T) {
 	}
 }
 
+// The options are constructors, which go/doc files under the type they return.
+func TestTypesPageOptions(t *testing.T) {
+	m, err := build(t, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := renderTypesPage(m)
+	for _, want := range []string{
+		"\n- `option.WithAPIKey` — WithAPIKey sets",
+		"\n- `option.WithDownloadTimeout` — ",
+		// A first sentence wrapped over several source lines stays one list item.
+		"\n- `option.WithRequestTimeout` — WithRequestTimeout overrides the per-request deadline for a single call.\n- ",
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("types page: no %q in:\n%s", want, page)
+		}
+	}
+}
+
 func TestCodeTexts(t *testing.T) {
 	tests := []struct{ name, source, want, wantErr string }{
 		{"the name and its verb are cut", "// ErrCodeA marks a [Client] that\n// failed.\nErrCodeA = \"a\"", "A Client that failed.", ""},

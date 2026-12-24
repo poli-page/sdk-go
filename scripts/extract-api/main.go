@@ -995,12 +995,18 @@ The Go SDK exposes the types below. Import any of them from the top-level ` + "`
 
 	// Functional options from the option package.
 	sb.WriteString("## Functional options\n\n")
-	sb.WriteString("Options live in the `option` subpackage and produce `option.RequestOption` values.\n\n")
-	for _, f := range m.optionPkg.Funcs {
-		if !ast.IsExported(f.Name) {
+	sb.WriteString("Options live in the `option` subpackage, listed here by the type they produce.\n")
+	for _, t := range m.optionPkg.Types {
+		if len(t.Funcs) == 0 { // go/doc files a constructor under the type it returns
 			continue
 		}
-		sb.WriteString("- `option." + f.Name + "` — " + firstSentence(cleanDoc(f.Doc)) + "\n")
+		sb.WriteString("\n### `option." + t.Name + "`\n\n")
+		for _, f := range t.Funcs {
+			if ast.IsExported(f.Name) {
+				oneLine := strings.Join(strings.Fields(f.Doc), " ")
+				sb.WriteString("- `option." + f.Name + "` — " + firstSentence(cleanDoc(oneLine)) + "\n")
+			}
+		}
 	}
 	sb.WriteString("\nSee [the source on GitHub](https://github.com/poli-page/sdk-go/blob/main/types.go) for the full struct definitions.\n")
 	return sb.String()
