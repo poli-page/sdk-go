@@ -25,6 +25,7 @@ const testContract = `{
   "errors": [
     {"method": "POST", "route": "/v1/render", "status": 400, "code": "VALIDATION_ERROR"},
     {"method": "DELETE", "route": "/v1/documents/:id", "status": 403, "code": "ENVIRONMENT_PROTECTED"},
+    {"method": "DELETE", "route": "/v1/documents/:id", "status": 500, "code": "INTERNAL_ERROR"},
     {"method": "POST", "route": "/v1/integrity/verify", "status": 401, "code": "INVALID_API_KEY"}
   ],
   "routes": [
@@ -35,7 +36,7 @@ const testContract = `{
     {"method": "GET", "path": "/v1/me", "responses": [{"status": 200, "body": {"kind": "json"}}]}
   ],
   "policy": {
-    "apiCodes": {"VALIDATION_ERROR": 400, "INVALID_API_KEY": 401, "ENVIRONMENT_PROTECTED": 403},
+    "apiCodes": {"VALIDATION_ERROR": 400, "INVALID_API_KEY": 401, "ENVIRONMENT_PROTECTED": 403, "INTERNAL_ERROR": 500},
     "sdkErrors": {"network_error": {}, "timeout": {}}
   },
   "reservedCodes": {"PROJECT_ACCESS_REQUIRES_PRO": 403}
@@ -56,15 +57,16 @@ func TestBuildModelMethods(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Every method makes a request, so each one can fail these ways.
-	sent := []string{"aborted", "invalid_options", "network_error", "timeout"}
+	// Every method makes a request, so each one can fail these ways, whether or not
+	// the census lists the code for its route (it does INTERNAL_ERROR for the delete).
+	sent := []string{"INTERNAL_ERROR", "aborted", "invalid_options", "network_error", "timeout"}
 	tests := []struct {
 		name, slug, example string
 		params, codes       []string
 	}{
 		{"Render.PDFStream", "render-pdf-stream", "render-pdf-stream",
 			[]string{"ctx", "in.Project", "in.Locale", "opts"},
-			[]string{"VALIDATION_ERROR", "DOWNLOAD_FAILED", "invalid_response"}},
+			[]string{"VALIDATION_ERROR", "PROJECT_REQUIRED_FOR_DOCUMENT", "DOWNLOAD_FAILED", "invalid_response"}},
 		{"Documents.Thumbnails", "documents-thumbnails", "documents-thumbnails",
 			[]string{"ctx", "id", "options", "opts"}, []string{"invalid_response"}},
 		{"Documents.Delete", "documents-delete", "documents-delete",
@@ -77,7 +79,7 @@ func TestBuildModelMethods(t *testing.T) {
 			[]string{"ctx", "path", "opts"}, []string{"INVALID_API_KEY", "invalid_response", "io_error"}},
 		{"RenderToFile", "render-to-file", "render-to-file",
 			[]string{"ctx", "c", "in", "path"},
-			[]string{"VALIDATION_ERROR", "DOWNLOAD_FAILED", "invalid_response", "io_error"}},
+			[]string{"VALIDATION_ERROR", "PROJECT_REQUIRED_FOR_DOCUMENT", "DOWNLOAD_FAILED", "invalid_response", "io_error"}},
 	}
 	if len(m.methods) != len(tests) {
 		t.Fatalf("%d methods, want %d", len(m.methods), len(tests))
@@ -130,6 +132,20 @@ func TestBuildModelUnknownName(t *testing.T) {
 				t.Errorf("error = %v, want it to name %s", err, tt.want)
 			}
 		})
+	}
+}
+
+// A census param that is a plain Go argument nothing describes stops the extraction,
+// as such an argument of a helper does.
+func TestCensusRowNoDescription(t *testing.T) {
+	m, err := build(t, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := []goArg{{name: "colour", typ: "string", base: "string"}}
+	row, err := m.censusRow(contractParam{Name: "colour"}, args, surfaceMap{})
+	if err == nil || !strings.Contains(err.Error(), "param colour: no description") {
+		t.Errorf("censusRow = %+v, %v, want no description", row, err)
 	}
 }
 

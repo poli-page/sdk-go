@@ -28,9 +28,10 @@ const (
 	// error is wrapped in Cause. Usually a proxy or captive portal between
 	// the SDK and the API. Never retried.
 	ErrCodeInvalidResponse = "invalid_response"
-	// ErrCodeInternalError marks an API 5xx, an error answer whose body is not
-	// JSON (message "HTTP <status>", real status kept), or a 2xx body the SDK
-	// could not read or decode. Retryable on a 5xx or a 429 only.
+	// ErrCodeInternalError marks an internal error of the API, an error answer
+	// whose body is cut short or not JSON (message "HTTP <status>", real status
+	// kept), or a 2xx JSON body of an unexpected shape. Retryable on a 5xx or a
+	// 429 only.
 	ErrCodeInternalError = "INTERNAL_ERROR"
 	// ErrCodeIOError marks a file [RenderToFile] could not write (creating
 	// the parent directory, the temporary file, writing it or renaming it

@@ -1,6 +1,6 @@
 // Package contractpin reads api-contract.pin, which names the version of the
-// Poli Page API contract the SDK is held to. The contract tests and the
-// reference extractor share it.
+// Poli Page API contract the SDK is held to, and downloads that contract's
+// files. The contract tests and the reference extractor share it.
 package contractpin
 
 import (

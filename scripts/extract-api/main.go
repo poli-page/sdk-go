@@ -31,7 +31,6 @@ import (
 	"go/doc"
 	"go/parser"
 	"go/token"
-	"io"
 	"log"
 	"maps"
 	"net/http"
@@ -185,19 +184,7 @@ func downloadContract(repoRoot string) ([]byte, error) {
 	url := fmt.Sprintf("https://raw.githubusercontent.com/poli-page/api-contract/%s/contract.json", commit)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GET %s: HTTP %d", url, resp.StatusCode)
-	}
-	return io.ReadAll(resp.Body)
+	return contractpin.Fetch(ctx, url, time.Second)
 }
 
 // ---------------------------------------------------------------------------
@@ -400,12 +387,9 @@ func (m *model) paramRows(fn *doc.Func, census []contractParam, surface surfaceM
 	args := goArgs(fn)
 	var rows []paramRow
 	add := func(a goArg) error {
-		text := argTexts[a.name]
-		if text == "" {
-			text = m.typeText(a.base)
-		}
-		if text == "" {
-			return fmt.Errorf("param %s: no description", a.name)
+		text, err := m.argText(a)
+		if err != nil {
+			return err
 		}
 		rows = append(rows, paramRow{Name: a.name, Type: a.typ, Required: !a.variadic, Description: text})
 		return nil
@@ -443,14 +427,26 @@ func (m *model) paramRows(fn *doc.Func, census []contractParam, surface surfaceM
 	return rows, nil
 }
 
+// argText is the description of a Go argument.
+func (m *model) argText(a goArg) (string, error) {
+	text := argTexts[a.name]
+	if text == "" {
+		text = m.typeText(a.base)
+	}
+	if text == "" {
+		return "", fmt.Errorf("param %s: no description", a.name)
+	}
+	return text, nil
+}
+
 // censusRow finds a census param among the Go arguments: by name, by the type
 // surface.map gives that param, or as a struct field with that JSON name.
 func (m *model) censusRow(p contractParam, args []goArg, surface surfaceMap) (paramRow, error) {
 	for _, a := range args {
 		if strings.EqualFold(a.name, p.Name) || surface.Params[a.base] == p.Name {
-			text := argTexts[a.name]
-			if text == "" {
-				text = m.typeText(a.base)
+			text, err := m.argText(a)
+			if err != nil {
+				return paramRow{}, err
 			}
 			return paramRow{Name: a.name, Type: a.typ, Required: p.Required, Description: text}, nil
 		}
@@ -513,7 +509,16 @@ func errorRows(c *contract, route string, fn *doc.Func, texts map[string]string)
 		return strings.Compare(a, b)
 	})
 	codes = slices.Compact(codes)
-	codes = append(codes, "invalid_options", "network_error", "timeout", "aborted")
+	raised := []string{"INTERNAL_ERROR", "invalid_options", "network_error", "timeout", "aborted"}
+	// The render calls refuse an input without a project before the request.
+	if slices.ContainsFunc(goArgs(fn), func(a goArg) bool { return a.base == "RenderInput" }) {
+		raised = append(raised, "PROJECT_REQUIRED_FOR_DOCUMENT")
+	}
+	for _, code := range raised {
+		if !slices.Contains(codes, code) {
+			codes = append(codes, code)
+		}
+	}
 
 	kind, err := answerKind(c, route)
 	if err != nil {
