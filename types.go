@@ -176,6 +176,21 @@ type Thumbnail struct {
 	Data        string `json:"data"`
 }
 
+// Diagnostic is something a render did silently, reported in
+// [DocumentDescriptor.Diagnostics].
+type Diagnostic struct {
+	// Kind is "clipped", "missing-asset", "dropped-font", or any value a
+	// newer API adds, returned as the API sent it.
+	Kind    string `json:"kind"`
+	Message string `json:"message"`
+	// ElementID is the id of the element, sent for "clipped"; empty when not
+	// sent.
+	ElementID string `json:"elementId,omitempty"`
+	// Path is the path of the asset or font, sent for "missing-asset" and
+	// "dropped-font"; empty when not sent.
+	Path string `json:"path,omitempty"`
+}
+
 // DocumentDescriptor is a stored document returned by [Render.Document]
 // and [Documents.Get]. Top-level fields are system-controlled; Metadata
 // echoes caller-supplied data.
@@ -230,6 +245,11 @@ type DocumentDescriptor struct {
 	// non-nil after a successful decode — a server null is normalised to an
 	// empty map so callers can range without a nil check.
 	Metadata RenderMetadata `json:"metadata"`
+
+	// Diagnostics is what the render did silently. Empty, not nil, when the
+	// API reported nothing; nil when the response has no such field
+	// ([Documents.Get], or an older API).
+	Diagnostics []Diagnostic `json:"diagnostics,omitzero"`
 
 	// PresignedPDFURL has a ~15-minute TTL. Re-fetch via Documents.Get when
 	// expired.
