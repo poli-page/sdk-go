@@ -86,13 +86,16 @@ cannot hold the tag back, so run `scripts/release.sh` first. When those checks
 pass, the workflow creates the GitHub Release for the tag, with the
 `CHANGELOG.md` section as its notes (`-` tags are marked prerelease).
 
-1. Bump the `Version` constant in `internal/version/version.go`.
+1. Check the `Version` constant in `internal/version/version.go`. `main`
+   already carries the next release: the first change listed under
+   `[Unreleased]` bumps it, and `go test` fails until it does.
 2. Move `[Unreleased]` to `[X.Y.Z] - YYYY-MM-DD` in `CHANGELOG.md`.
 3. If a MAJOR bump, add a section to `MIGRATION.md`.
 4. Commit `chore(release): vX.Y.Z` on `main`.
 5. Run the pre-flight verification locally (`scripts/release.sh --dry-run vX.Y.Z`
    does all of it, with the contract version CI pins, and refuses a tag
-   whose major.minor differs from that contract's, see
+   whose major.minor differs from that contract's, or one that removes a
+   public symbol without a major bump, see
    `scripts/check-contract-version.sh`):
    ```bash
    go vet ./...
