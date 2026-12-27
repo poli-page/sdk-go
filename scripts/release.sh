@@ -62,10 +62,10 @@ fail()  { echo "  ${red}✗${reset} $*" >&2; exit 1; }
 step "Pre-flight"
 
 branch=$(git rev-parse --abbrev-ref HEAD)
-if [[ "$branch" != "main" ]]; then
-  fail "must be on main; currently on $branch"
+if [[ "$branch" != "main" && "$branch" != release/* ]]; then
+  fail "must be on main or a release/X.Y branch; currently on $branch"
 fi
-ok "on main"
+ok "on $branch"
 
 if ! git diff --quiet || ! git diff --cached --quiet; then
   fail "working tree is dirty; commit or stash before releasing"
