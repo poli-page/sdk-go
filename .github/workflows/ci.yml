@@ -3,7 +3,7 @@ name: CI
 on:
   push:
   pull_request:
-    branches: [main]
+    branches: [main, 'release/**']
 
 # Restrict workflow permissions to the minimum needed. ci.yml never writes
 # to the repo and never publishes anything; the only outbound write is the
