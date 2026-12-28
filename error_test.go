@@ -285,6 +285,8 @@ func TestErrorCodes_constantSetMatchesContract(t *testing.T) {
 		// API codes added by the contract census.
 		"ACCOUNT_DELETION_SCHEDULED", "ORGANIZATION_DELETION_SCHEDULED", "ENVIRONMENT_NOT_FOUND",
 		"STORAGE_ERROR", "TEMPLATE_HTML_MISSING",
+		// API codes added with the contract v0.31.0.
+		"UNSUPPORTED_FEATURE",
 	}
 	slices.Sort(got)
 	slices.Sort(want)

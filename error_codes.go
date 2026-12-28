@@ -137,6 +137,10 @@ const (
 	// ErrCodeDocumentTooLarge marks a document over the engine's size or complexity
 	// limit.
 	ErrCodeDocumentTooLarge = "DOCUMENT_TOO_LARGE"
+	// ErrCodeUnsupportedFeature is a 422: the document uses something the
+	// renderer does not support; Message (the API's detail) names it. Not
+	// retryable: change the template.
+	ErrCodeUnsupportedFeature = "UNSUPPORTED_FEATURE"
 	// ErrCodeThumbnailsNotAvailable marks an organization whose plan does not
 	// include thumbnails.
 	ErrCodeThumbnailsNotAvailable = "THUMBNAILS_NOT_AVAILABLE"
