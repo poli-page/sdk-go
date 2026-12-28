@@ -225,7 +225,7 @@ An API key belongs to one environment of your organization, and its text names t
 | `live` (every org, deletable on Pro+) | `pp_live_…`    | no        | yes     |
 | created on Pro+ (e.g. `staging`)      | `pp_staging_…` | no        | yes     |
 
-"Counted" means the render counts toward the organization's monthly PDF quota. `sandbox` documents are watermarked, are not counted and expire 30 days after creation. There is no watermark option: a template that wants a watermark outside `sandbox` uses the `poli-watermark` class.
+"Counted" means the render counts toward the organization's monthly PDF quota. `sandbox` documents are watermarked, are not counted and expire at most 7 days after creation. There is no watermark option: a template that wants a watermark outside `sandbox` uses the `poli-watermark` class.
 
 A render uses the project's copy published in the key's environment, and `DocumentDescriptor.Environment` reports the environment a document was rendered in. Every key uses the same endpoint, `https://api.poli.page`. The SDK sends the key as a Bearer token and never inspects or validates it.
 

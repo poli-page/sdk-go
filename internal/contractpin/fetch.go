@@ -8,9 +8,9 @@ import (
 	"time"
 )
 
-// retries is how many times a download is tried again, like the curl --retry 3
-// that fetches contract.json from the same host in ci.yml.
-const retries = 3
+// retries is how many times a download is tried again: with a first pause of one
+// second, about a minute, as the curl that fetches contract.json in ci.yml.
+const retries = 6
 
 // Fetch GETs url, a file of the pinned commit, and tries again after a
 // transport error, a 429 or a 5xx, pausing twice as long each time.

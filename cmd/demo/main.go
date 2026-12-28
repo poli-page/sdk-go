@@ -268,7 +268,7 @@ func promptForAPIKey() (string, error) {
 	fmt.Println()
 	fmt.Println("   This demo needs a sandbox key (" + cyan("pp_sandbox_*") + ") to talk to")
 	fmt.Println("   the Poli Page API. Sandbox renders are watermarked, do not count")
-	fmt.Println("   toward your monthly quota and expire after 30 days.")
+	fmt.Println("   toward your monthly quota and expire within 7 days.")
 	fmt.Println()
 	fmt.Println("   It renders the getting-started project that every organization gets")
 	fmt.Println("   in its sandbox. If yours renamed, deleted or unpublished it, use a")

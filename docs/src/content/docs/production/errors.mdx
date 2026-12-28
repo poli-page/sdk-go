@@ -49,7 +49,7 @@ Returned by the Poli Page API. Uppercase, snake-case. The SDK forwards the code 
   { code: 'TEMPLATE_UNSAFE', when: 'The template, a partial or an SVG asset holds script, an event handler or another injection attempt (400). The render is refused before anything is rendered; `Message` names the first construct found.', recovery: 'Not retried: fix the template.' },
   { code: 'UNSUPPORTED_FEATURE', when: 'The document uses something the renderer does not support (422). `Message` names it.', recovery: 'Not retried: change the template.' },
   { code: 'DOCUMENT_NOT_FOUND', when: 'No stored document matches the documentId.', recovery: 'Check the id.' },
-  { code: 'DOCUMENT_GONE', when: 'The document was deleted or has expired (sandbox documents expire after 30 days).', recovery: 'Render it again.' },
+  { code: 'DOCUMENT_GONE', when: 'The document was deleted or has expired (sandbox documents expire within 7 days).', recovery: 'Render it again.' },
   { code: 'PROOF_NOT_AVAILABLE', when: 'Documents.Proof: the document has no recorded hash, so there is nothing to prove (404).', recovery: 'Not retried: only documents rendered by API 0.19 or later have a proof.' },
   { code: 'PROOF_SIGNING_UNAVAILABLE', when: 'Documents.Proof: Poli Page cannot sign the proof right now (503).', recovery: 'Retried like any 5xx; call again later if it persists.' },
   { code: 'VALIDATION_ERROR', when: 'The request failed validation.', recovery: 'Read Message for the failing field.' },
