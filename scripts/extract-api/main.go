@@ -182,7 +182,7 @@ func downloadContract(repoRoot string) ([]byte, error) {
 		return nil, err
 	}
 	url := fmt.Sprintf("https://raw.githubusercontent.com/poli-page/api-contract/%s/contract.json", commit)
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	return contractpin.Fetch(ctx, url, time.Second)
 }

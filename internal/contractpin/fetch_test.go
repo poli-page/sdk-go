@@ -27,7 +27,7 @@ func TestFetch(t *testing.T) {
 		"dropped then 200":     {answers: []int{dropped, 200}, requests: 2},
 		"404 fails at once":    {answers: []int{404}, requests: 1, wantErr: "HTTP 404: the api-contract.pin commit has no such file"},
 		"403 fails at once":    {answers: []int{403}, requests: 1, wantErr: "HTTP 403"},
-		"500 every time fails": {answers: []int{500}, requests: 4, wantErr: "HTTP 500"},
+		"500 every time fails": {answers: []int{500}, requests: 7, wantErr: "HTTP 500"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var requests atomic.Int32

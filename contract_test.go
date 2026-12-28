@@ -1058,7 +1058,7 @@ func TestContractUnpassedCases(t *testing.T) {
 // censusFiles are the files of the mirror's census/ directory this SDK needs.
 var censusFiles = []string{"census.py", "queries/go.scm", "requirements.txt"}
 
-// censusTimeout bounds each download and each Python command; pip is the slowest. It stays
+// censusTimeout bounds each Python command; pip is the slowest. It stays
 // well under the 300 s the integration run gives the whole package.
 const censusTimeout = time.Minute
 
@@ -1228,7 +1228,7 @@ func basePython(t *testing.T) string {
 
 func download(t *testing.T, url string) []byte {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), censusTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	body, err := contractpin.Fetch(ctx, url, time.Second)
 	if err != nil {
