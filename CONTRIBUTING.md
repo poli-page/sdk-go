@@ -109,6 +109,7 @@ pass, the workflow creates the GitHub Release for the tag, with the
    gofmt -l .
    golangci-lint run ./...
    POLI_CONTRACT=<path to contract.json> go test -race -count=1 ./...
+   (cd docs && npm ci && npm run build)
    ```
 6. Tag locally: `git tag vX.Y.Z`.
 7. Push the tag when you're ready: `git push origin vX.Y.Z`.
