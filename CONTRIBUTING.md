@@ -98,7 +98,8 @@ pass, the workflow creates the GitHub Release for the tag, with the
    `[Unreleased]` bumps it, and `go test` fails until it does.
 2. Move `[Unreleased]` to `[X.Y.Z] - YYYY-MM-DD` in `CHANGELOG.md`.
 3. If a MAJOR bump, add a section to `MIGRATION.md`.
-4. Commit `chore(release): vX.Y.Z` on `main`.
+4. Open a pull request titled `chore(release): vX.Y.Z`, merge it once CI is
+   green, then pull `main`.
 5. Run the pre-flight verification locally (`scripts/release.sh --dry-run vX.Y.Z`
    does all of it, with the contract version CI pins, and refuses a tag
    whose major.minor differs from that contract's, or one that removes a
@@ -125,7 +126,7 @@ default; users opt in by pinning explicitly.
 
 1. Bump `internal/version.Version` to e.g. `2.0.0-rc.1`.
 2. Move `[Unreleased]` → `[2.0.0-rc.1] - YYYY-MM-DD` in `CHANGELOG.md`.
-3. Commit `chore(release): v2.0.0-rc.1`.
+3. Merge it as `chore(release): v2.0.0-rc.1` through a pull request, then pull `main`.
 4. Tag and push: `git tag v2.0.0-rc.1 && git push origin v2.0.0-rc.1`.
 
 Users opt in by pin:
@@ -141,7 +142,7 @@ minus the suffix:
 
 1. Bump `internal/version.Version` to `2.0.0` (drop the suffix).
 2. Move the prerelease entries in `CHANGELOG.md` under `[2.0.0] - YYYY-MM-DD`.
-3. Commit and tag: `git tag v2.0.0 && git push origin v2.0.0`.
+3. Merge that through a pull request, pull `main`, and tag: `git tag v2.0.0 && git push origin v2.0.0`.
 
 Stable and prerelease tags must never point at the same commit — once a
 prerelease is promoted, the next prerelease starts a new pre-suffix
