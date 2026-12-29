@@ -180,7 +180,9 @@ type Thumbnail struct {
 // [DocumentDescriptor.Diagnostics].
 type Diagnostic struct {
 	// Kind is "clipped", "missing-asset", "dropped-font", "missing-character",
-	// or any value a newer API adds, returned as the API sent it.
+	// or any value a newer API adds, returned as the API sent it. The API
+	// contract does not say whether ElementID or Path comes with
+	// "missing-character": read Message.
 	Kind    string `json:"kind"`
 	Message string `json:"message"`
 	// ElementID is the id of the element, sent for "clipped"; empty when not

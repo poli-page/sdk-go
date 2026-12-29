@@ -48,6 +48,7 @@ import (
 	"time"
 
 	polipage "github.com/poli-page/sdk-go"
+	"github.com/poli-page/sdk-go/internal/clientconfig"
 	"github.com/poli-page/sdk-go/internal/contractpin"
 	"github.com/poli-page/sdk-go/option"
 )
@@ -1017,14 +1018,26 @@ func TestContract(t *testing.T) {
 	}
 	runsCancellation := slices.Contains(contract.Policy.CancellationSdks, contractSDKName)
 
-	defaults := contractDefaults{
-		BaseURL:      polipage.DefaultBaseURL,
-		MaxRetries:   polipage.DefaultMaxRetries,
-		RetryDelayMs: polipage.DefaultRetryDelay.Milliseconds(),
-		TimeoutMs:    polipage.DefaultTimeout.Milliseconds(),
-	}
-	if defaults != contract.Policy.Defaults {
-		t.Errorf("the SDK's defaults are %+v, the contract's policy.defaults are %+v", defaults, contract.Policy.Defaults)
+	// The exported constants and the config NewClient starts from are separate
+	// copies of the defaults: both must match the contract.
+	cfg := clientconfig.Default()
+	for name, defaults := range map[string]contractDefaults{
+		"the Default* constants": {
+			BaseURL:      polipage.DefaultBaseURL,
+			MaxRetries:   polipage.DefaultMaxRetries,
+			RetryDelayMs: polipage.DefaultRetryDelay.Milliseconds(),
+			TimeoutMs:    polipage.DefaultTimeout.Milliseconds(),
+		},
+		"the defaults of NewClient": {
+			BaseURL:      cfg.BaseURL,
+			MaxRetries:   cfg.MaxRetries,
+			RetryDelayMs: cfg.RetryDelay.Milliseconds(),
+			TimeoutMs:    cfg.Timeout.Milliseconds(),
+		},
+	} {
+		if defaults != contract.Policy.Defaults {
+			t.Errorf("%s are %+v, the contract's policy.defaults are %+v", name, defaults, contract.Policy.Defaults)
+		}
 	}
 
 	var mu sync.Mutex
