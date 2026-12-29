@@ -44,7 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - CI, the integration tests and the Release workflow run the API contract
-  v0.32.0-dev.7 (pinned in `api-contract.pin`, contract format 6). Every case
+  v0.32.0-dev.11 (pinned in `api-contract.pin`, contract format 6). Every case
   must pass: `tests/contract-skip.json` is gone, and the contract test fails,
   instead of skipping, when `POLI_CONTRACT` is not set. The publish upload
   routes and error codes of the API are not exposed by this SDK.
