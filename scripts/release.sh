@@ -143,6 +143,10 @@ export POLI_CONTRACT
 CI=true go test -race -count=1 ./...
 ok "all unit and contract tests pass"
 
+step "docs site (npm ci && npm run build in docs/)"
+(cd docs && npm ci --no-audit --no-fund && npm run build)
+ok "docs build"
+
 if [[ -n "${POLI_PAGE_API_KEY:-}" ]]; then
   step "go test -tags=integration (POLI_PAGE_API_KEY set)"
   CI=true go test -tags=integration -race -count=1 -timeout=300s ./...
