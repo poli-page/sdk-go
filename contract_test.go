@@ -54,7 +54,7 @@ import (
 
 // contractFormatVersion is the contract.json layout this file reads (README of
 // poli-page/api-contract).
-const contractFormatVersion = 4
+const contractFormatVersion = 6
 
 // contractSDKName is this SDK's name in policy.cancellationSdks.
 const contractSDKName = "go"
@@ -86,7 +86,7 @@ var contractNormalizations = []string{
 var descriptorFields = []string{
 	"documentId", "organizationId", "projectId", "projectSlug", "templateId", "templateSlug",
 	"environment", "apiKeyId", "format", "orientation", "locale", "pageCount", "sizeBytes", "sha256",
-	"createdAt", "metadata", "presignedPdfUrl", "expiresAt", "deleteAfter", "storage",
+	"createdAt", "metadata", "presignedPdfUrl", "expiresAt", "deleteAfter", "storage", "diagnostics",
 }
 
 var (
@@ -96,7 +96,7 @@ var (
 )
 
 // ---------------------------------------------------------------------------
-// Contract format 4
+// Contract format 6
 // ---------------------------------------------------------------------------
 
 type contractFile struct {
@@ -106,8 +106,17 @@ type contractFile struct {
 }
 
 type contractPolicy struct {
-	CancellationSdks []string `json:"cancellationSdks"`
-	Normalizations   []string `json:"normalizations"`
+	CancellationSdks []string         `json:"cancellationSdks"`
+	Defaults         contractDefaults `json:"defaults"`
+	Normalizations   []string         `json:"normalizations"`
+}
+
+// contractDefaults are the settings of a client given none (formatVersion 6).
+type contractDefaults struct {
+	BaseURL      string `json:"baseUrl"`
+	MaxRetries   int    `json:"maxRetries"`
+	RetryDelayMs int64  `json:"retryDelayMs"`
+	TimeoutMs    int64  `json:"timeoutMs"`
 }
 
 type caseHeader struct {
@@ -122,7 +131,8 @@ type sdkCase struct {
 	Title    string  `json:"title"`
 	Requires string  `json:"requires"`
 	APIKey   *string `json:"apiKey"`
-	Options  struct {
+	// Options is nil when the client is given none of them (formatVersion 6).
+	Options *struct {
 		MaxRetries   int `json:"maxRetries"`
 		RetryDelayMs int `json:"retryDelayMs"`
 		TimeoutMs    int `json:"timeoutMs"`
@@ -731,6 +741,9 @@ func describeRequests(recorded []recordedRequest, expected []map[string]any, api
 				item["json"] = body
 			}
 		}
+		if headers, ok := want["headers"].(map[string]any); ok {
+			item["headers"] = describeHeaders(req.header, headers)
+		}
 		if minGap, ok := want["minGapMsBefore"].(float64); ok {
 			gap := 0.0
 			if i > 0 {
@@ -744,6 +757,31 @@ func describeRequests(recorded []recordedRequest, expected []map[string]any, api
 			}
 		}
 		out = append(out, item)
+	}
+	return out
+}
+
+// describeHeaders returns want when every header it names is sent with a value matching its
+// regular expression (formatVersion 6); otherwise the failing ones show what was sent.
+func describeHeaders(sent http.Header, want map[string]any) map[string]any {
+	out := make(map[string]any, len(want))
+	for name, expected := range want {
+		out[name] = expected
+		pattern, isString := expected.(string)
+		re, err := regexp.Compile(pattern)
+		values := sent.Values(name)
+		value := strings.Join(values, ", ")
+		switch {
+		case !isString || err != nil:
+			out[name] = fmt.Sprintf("not a regular expression: %v", expected)
+		case len(values) == 0:
+			out[name] = "not sent"
+		case !re.MatchString(value):
+			out[name] = "sent " + value
+		// The contract's expression accepts any SDK's name.
+		case strings.EqualFold(name, "User-Agent") && !strings.HasPrefix(value, "poli-page-sdk-"+contractSDKName+"/"):
+			out[name] = "another SDK's: " + value
+		}
 	}
 	return out
 }
@@ -832,12 +870,17 @@ func runCase(c *sdkCase) []string {
 	var mu sync.Mutex
 	var events []observedEvent
 	retries := 0
-	client := polipage.NewClient(
+	var settings []option.RequestOption
+	if c.Options != nil {
+		settings = []option.RequestOption{
+			option.WithMaxRetries(c.Options.MaxRetries),
+			option.WithRetryDelay(time.Duration(c.Options.RetryDelayMs) * time.Millisecond),
+			option.WithTimeout(time.Duration(c.Options.TimeoutMs) * time.Millisecond),
+		}
+	}
+	client := polipage.NewClient(append(settings,
 		option.WithAPIKey(apiKey),
 		option.WithBaseURL(server.origin()),
-		option.WithMaxRetries(c.Options.MaxRetries),
-		option.WithRetryDelay(time.Duration(c.Options.RetryDelayMs)*time.Millisecond),
-		option.WithTimeout(time.Duration(c.Options.TimeoutMs)*time.Millisecond),
 		option.WithOnRequest(func(e polipage.RequestEvent) {
 			mu.Lock()
 			defer mu.Unlock()
@@ -852,7 +895,7 @@ func runCase(c *sdkCase) []string {
 				cancel()
 			}
 		}),
-	)
+	)...)
 	if c.Call.CancelAfterMs != nil {
 		timer := time.AfterFunc(time.Duration(*c.Call.CancelAfterMs)*time.Millisecond, cancel)
 		defer timer.Stop()
@@ -974,6 +1017,16 @@ func TestContract(t *testing.T) {
 	}
 	runsCancellation := slices.Contains(contract.Policy.CancellationSdks, contractSDKName)
 
+	defaults := contractDefaults{
+		BaseURL:      polipage.DefaultBaseURL,
+		MaxRetries:   polipage.DefaultMaxRetries,
+		RetryDelayMs: polipage.DefaultRetryDelay.Milliseconds(),
+		TimeoutMs:    polipage.DefaultTimeout.Milliseconds(),
+	}
+	if defaults != contract.Policy.Defaults {
+		t.Errorf("the SDK's defaults are %+v, the contract's policy.defaults are %+v", defaults, contract.Policy.Defaults)
+	}
+
 	var mu sync.Mutex
 	passed := map[string]bool{}
 	// Cleanup runs once every parallel case has returned.
@@ -1051,6 +1104,32 @@ func TestContractUnpassedCases(t *testing.T) {
 	}
 }
 
+func TestContractHeaders(t *testing.T) {
+	t.Parallel()
+	const agent = `^poli-page-sdk-(node|go)/[0-9.]+$`
+	for name, tc := range map[string]struct {
+		header, value, pattern, want string
+	}{
+		"matches":            {"Accept", "application/json", "^application/json$", "^application/json$"},
+		"this SDK's agent":   {"User-Agent", "poli-page-sdk-go/1.2.3", agent, agent},
+		"not sent":           {"X-Other", "", "^a$", "not sent"},
+		"does not match":     {"Accept", "text/html", "^application/json$", "sent text/html"},
+		"another SDK's name": {"User-Agent", "poli-page-sdk-node/1.2.3", agent, "another SDK's: poli-page-sdk-node/1.2.3"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			sent := http.Header{}
+			if tc.value != "" {
+				sent.Set(tc.header, tc.value)
+			}
+			got := describeHeaders(sent, map[string]any{tc.header: tc.pattern})
+			if got[tc.header] != tc.want {
+				t.Errorf("describeHeaders = %q, want %q", got[tc.header], tc.want)
+			}
+		})
+	}
+}
+
 // ---------------------------------------------------------------------------
 // Census: the public methods, params and error codes are the contract's
 // ---------------------------------------------------------------------------
@@ -1104,6 +1183,10 @@ func TestContractCensus(t *testing.T) {
 		"a fake error code": {
 			"error_codes.go", "\nconst ErrCodeFake = \"FAKE_CODE\"\n",
 			[]string{"codes: extra FAKE_CODE"},
+		},
+		"a fake client member": {
+			"polipage.go", "\nfunc (c *Client) FakeMethod() {}\n",
+			[]string{"Client: extra client member FakeMethod"},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -16,6 +16,7 @@
 		"documents": ["Documents"],
 		"auth": ["Auth"]
 	},
+	"client": ["Client"],
 	"codes": ["error_codes.go"],
 	"params": {
 		"Context": "signal",

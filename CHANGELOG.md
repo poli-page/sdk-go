@@ -23,7 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   document is the API's `410 DOCUMENT_GONE`.
 - `DocumentDescriptor.Diagnostics` (`[]Diagnostic`): what the render did
   silently. Each `Diagnostic` has a `Kind` (`"clipped"`, `"missing-asset"`,
-  `"dropped-font"`, or any value a newer API adds, returned as is), a
+  `"dropped-font"`, `"missing-character"`, or any value a newer API adds,
+  returned as is), a
   `Message`, and an `ElementID` or a `Path` when the API sends one. Nil when
   the response has no `diagnostics`.
 - `ErrCodeOrganizationDeletionScheduled` and `ErrCodeAccountDeletionScheduled`
@@ -43,7 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - CI, the integration tests and the Release workflow run the API contract
-  v0.31.0 (pinned in `api-contract.pin`, contract format 4). Every case
+  v0.32.0-dev.7 (pinned in `api-contract.pin`, contract format 6). Every case
   must pass: `tests/contract-skip.json` is gone, and the contract test fails,
   instead of skipping, when `POLI_CONTRACT` is not set. The publish upload
   routes and error codes of the API are not exposed by this SDK.
@@ -55,7 +56,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   lists every API code by HTTP status, the types page lists the `option`
   constructors, and the tests run the contract's docs coverage check.
 - A commit of `main` reports the version it will be released as: the
-  `User-Agent` of this one says `0.31.0`.
+  `User-Agent` of this one says `0.32.0`.
 - `scripts/release.sh` and the Release workflow also refuse a release that
   removes a public symbol of the last one without a major bump (before 1.0, a
   minor bump).
