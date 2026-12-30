@@ -88,7 +88,7 @@ func readPreview(resp *http.Response) (html string, pageCount int, _ *Error) {
 
 // Thumbnails generates page thumbnails for a stored document. Every
 // option is optional: pass a zero [ThumbnailOptions] for the API defaults
-// (400 px wide JPEG, every page).
+// (JPEG, 400 px on the short side, every page).
 //
 // The deployed API expects the options wrapped under a top-level
 // "thumbnails" key on the wire and returns the array under the same key —
@@ -104,7 +104,7 @@ func (d *Documents) Thumbnails(ctx context.Context, id string, options Thumbnail
 	var wire struct {
 		Thumbnails *ThumbnailOptions `json:"thumbnails,omitempty"`
 	}
-	if options.Width != 0 || options.Format != "" || options.Quality != 0 || len(options.Pages) > 0 {
+	if options.ShortSide != 0 || options.Width != 0 || options.Format != "" || options.Quality != 0 || len(options.Pages) > 0 {
 		wire.Thumbnails = &options
 	}
 

@@ -19,9 +19,9 @@ func main() {
 		context.Background(),
 		"doc_abc123",
 		polipage.ThumbnailOptions{
-			Width:  840,
-			Format: polipage.ThumbnailFormatPNG,
-			Pages:  []int{1, 2},
+			ShortSide: 840,
+			Format:    polipage.ThumbnailFormatPNG,
+			Pages:     []int{1, 2},
 		},
 	)
 	if err != nil {

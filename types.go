@@ -155,7 +155,12 @@ const (
 // is optional: a zero value is not sent and the API applies its default.
 // The SDK does not check bounds; the API answers 400 VALIDATION_ERROR.
 type ThumbnailOptions struct {
-	// Width is the thumbnail width in pixels, 50-2000. API default: 400.
+	// ShortSide is the short side of each page in pixels, whatever its
+	// orientation, 50-2000. API default: 400.
+	ShortSide int `json:"shortSide,omitempty"`
+	// Width is the former name of ShortSide. The API refuses both together.
+	//
+	// Deprecated: use ShortSide.
 	Width int `json:"width,omitempty"`
 	// Format selects jpeg, webp or png. API default: jpeg.
 	Format ThumbnailFormat `json:"format,omitempty"`
