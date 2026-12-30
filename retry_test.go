@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -159,13 +158,11 @@ func TestErrors_sdkMessagesAreTheSpecTexts(t *testing.T) {
 		_, _ = io.WriteString(w, "<html>502 Bad Gateway</html>")
 	}))
 	t.Cleanup(gateway.Close)
-	// A listener closed at once: connecting to it fails.
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	closedURL := "http://" + ln.Addr().String()
-	_ = ln.Close()
+	// Drops every connection unanswered. It keeps its port: a parallel test's server could take a freed one.
+	dropped := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		panic(http.ErrAbortHandler)
+	}))
+	t.Cleanup(dropped.Close)
 
 	cases := []struct {
 		name    string
@@ -185,7 +182,7 @@ func TestErrors_sdkMessagesAreTheSpecTexts(t *testing.T) {
 		},
 		{
 			name:    "network_error",
-			client:  polipage.NewClient(option.WithAPIKey("pp_sandbox_x"), option.WithBaseURL(closedURL), option.WithMaxRetries(0)),
+			client:  newTestClient(t, dropped, option.WithMaxRetries(0)),
 			input:   minimalInput(),
 			code:    polipage.ErrCodeNetworkError,
 			message: "Network request failed",
