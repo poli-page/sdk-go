@@ -54,8 +54,8 @@ func run() error {
 
 	// 4. Generate thumbnails
 	thumbs, err := client.Documents.Thumbnails(ctx, doc.DocumentID, polipage.ThumbnailOptions{
-		Width:  320,
-		Format: polipage.ThumbnailFormatPNG,
+		ShortSide: 320,
+		Format:    polipage.ThumbnailFormatPNG,
 	})
 	if err != nil {
 		return err

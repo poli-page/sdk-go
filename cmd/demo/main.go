@@ -160,8 +160,8 @@ func run() error {
 	// 6. Documents.Thumbnails — tier-gated; tolerate THUMBNAILS_NOT_AVAILABLE on Free.
 	step(6, "Documents.Thumbnails — generate thumbnails (tier-gated)")
 	thumbs, err := client.Documents.Thumbnails(ctx, doc.DocumentID, polipage.ThumbnailOptions{
-		Width:  320,
-		Format: polipage.ThumbnailFormatPNG,
+		ShortSide: 320,
+		Format:    polipage.ThumbnailFormatPNG,
 	})
 	switch {
 	case err == nil:

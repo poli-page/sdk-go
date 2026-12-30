@@ -205,9 +205,9 @@ func TestDocuments_Thumbnails_wrapsBodyAndUnwrapsResponse(t *testing.T) {
 
 	client := newTestClient(t, server)
 	thumbs, err := client.Documents.Thumbnails(context.Background(), "doc_abc", polipage.ThumbnailOptions{
-		Width:  840,
-		Format: polipage.ThumbnailFormatWebP,
-		Pages:  []int{1, 2},
+		ShortSide: 840,
+		Format:    polipage.ThumbnailFormatWebP,
+		Pages:     []int{1, 2},
 	})
 	if err != nil {
 		t.Fatalf("Thumbnails err = %v", err)
@@ -223,7 +223,7 @@ func TestDocuments_Thumbnails_wrapsBodyAndUnwrapsResponse(t *testing.T) {
 	if !strings.Contains(body, `"thumbnails":{`) {
 		t.Errorf("body = %s, want top-level {\"thumbnails\":{...}} wrap", body)
 	}
-	if !strings.Contains(body, `"width":840`) || !strings.Contains(body, `"format":"webp"`) || !strings.Contains(body, `"pages":[1,2]`) {
+	if !strings.Contains(body, `"shortSide":840`) || !strings.Contains(body, `"format":"webp"`) || !strings.Contains(body, `"pages":[1,2]`) {
 		t.Errorf("body = %s, missing expected option fields", body)
 	}
 }
@@ -260,7 +260,7 @@ func TestDocuments_Thumbnails_eachOptionAloneIsSentAndUnsetOnesAreNot(t *testing
 		options polipage.ThumbnailOptions
 		want    string
 	}{
-		{polipage.ThumbnailOptions{Width: 320}, `{"thumbnails":{"width":320}}`},
+		{polipage.ThumbnailOptions{ShortSide: 320}, `{"thumbnails":{"shortSide":320}}`},
 		{polipage.ThumbnailOptions{Format: polipage.ThumbnailFormatJPEG}, `{"thumbnails":{"format":"jpeg"}}`},
 		{polipage.ThumbnailOptions{Quality: 80}, `{"thumbnails":{"quality":80}}`},
 		{polipage.ThumbnailOptions{Pages: []int{2}}, `{"thumbnails":{"pages":[2]}}`},
@@ -275,8 +275,8 @@ func TestDocuments_Thumbnails_eachOptionAloneIsSentAndUnsetOnesAreNot(t *testing
 func TestDocuments_Thumbnails_outOfRangeOptionsAreSentUnchecked(t *testing.T) {
 	t.Parallel()
 	// Bounds are the API's to enforce (400 VALIDATION_ERROR), not the SDK's.
-	got := thumbnailsBody(t, polipage.ThumbnailOptions{Width: 5000, Quality: 500})
-	if got != `{"thumbnails":{"width":5000,"quality":500}}` {
+	got := thumbnailsBody(t, polipage.ThumbnailOptions{ShortSide: 5000, Quality: 500})
+	if got != `{"thumbnails":{"shortSide":5000,"quality":500}}` {
 		t.Errorf("body = %s, want the options sent verbatim", got)
 	}
 }

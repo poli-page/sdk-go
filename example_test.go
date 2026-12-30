@@ -132,7 +132,7 @@ func ExampleDocuments_Preview() {
 
 // ExampleDocuments_Thumbnails generates page thumbnails. Every option is
 // optional: a zero [polipage.ThumbnailOptions] gets the API defaults
-// (400 px wide JPEG, every page). Tier-gated on the API — Free tier
+// (JPEG, 400 px on the short side, every page). Tier-gated on the API — Free tier
 // returns THUMBNAILS_NOT_AVAILABLE.
 func ExampleDocuments_Thumbnails() {
 	client := polipage.NewClient(option.WithAPIKey(os.Getenv("POLI_PAGE_API_KEY")))
@@ -140,9 +140,9 @@ func ExampleDocuments_Thumbnails() {
 		context.Background(),
 		"doc_abc123",
 		polipage.ThumbnailOptions{
-			Width:  840,
-			Format: polipage.ThumbnailFormatWebP,
-			Pages:  []int{1, 2, 3},
+			ShortSide: 840,
+			Format:    polipage.ThumbnailFormatWebP,
+			Pages:     []int{1, 2, 3},
 		},
 	)
 	if err != nil {

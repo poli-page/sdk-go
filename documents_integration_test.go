@@ -61,8 +61,8 @@ func TestIntegration_Documents_roundTrip(t *testing.T) {
 	// 4. Documents.Thumbnails. Free tier may return THUMBNAILS_NOT_AVAILABLE
 	// — tolerate it rather than fail the whole round trip.
 	thumbs, err := client.Documents.Thumbnails(ctx, created.DocumentID, polipage.ThumbnailOptions{
-		Width:  320,
-		Format: polipage.ThumbnailFormatPNG,
+		ShortSide: 320,
+		Format:    polipage.ThumbnailFormatPNG,
 	})
 	if err != nil {
 		var pErr *polipage.Error
