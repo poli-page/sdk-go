@@ -7,7 +7,7 @@ major version, and every breaking change comes with an entry here.
 
 ## From 0.19.0 to 0.33.0
 
-The SDK now passes the API contract v0.33.0-dev.2. The module path does not change.
+The SDK now passes the API contract v0.33.0-dev.3. The module path does not change.
 
 | 0.19.0 | 0.33.0 |
 | --- | --- |
